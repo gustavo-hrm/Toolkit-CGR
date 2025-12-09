@@ -166,12 +166,20 @@ Source IP           Destination IP      Port      Protocol
 
 ## Security Considerations
 
+- **SSH Host Key Verification**: The toolkit uses Paramiko's `AutoAddPolicy` which automatically accepts unknown SSH host keys. This is convenient but presents a security risk (man-in-the-middle attacks). For production use:
+  - Verify host keys manually before first connection
+  - Consider implementing key-based authentication instead of passwords
+  - Use known_hosts file for trusted hosts
+  
 - **Password Security**: Passwords are passed as command-line arguments. In production environments, consider using:
   - SSH key-based authentication
   - Environment variables
   - Secure credential storage systems
+  - Password prompts instead of command-line arguments
   
 - **Remote Capture**: Requires root/sudo access on the remote device. Ensure you have proper authorization before capturing packets.
+
+- **Packet Data Privacy**: Captured packets may contain sensitive information. Handle PCAP files securely and in accordance with your organization's data protection policies.
 
 ## Troubleshooting
 
