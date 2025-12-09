@@ -33,7 +33,7 @@ class Flow:
         return f"Flow({self.src_ip}:{self.src_port} -> {self.dst_ip}:{self.dst_port} [{self.protocol}])"
 
 
-def analyze_flows(capture: pyshark.FileCapture, ip_filter: Optional[IPFilter] = None) -> tuple[List[Dict[str, str]], int]:
+def analyze_flows(capture: pyshark.FileCapture, ip_filter: Optional[IPFilter] = None) -> Tuple[List[Dict[str, str]], int]:
     """
     Analyze packet flows to identify requests without responses.
     

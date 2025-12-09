@@ -12,21 +12,21 @@ def test_ipv4_bogon_detection():
     ip_filter = IPFilter()
     
     # Test private addresses (RFC 1918)
-    assert ip_filter.should_exclude("10.0.0.1") == True
-    assert ip_filter.should_exclude("192.168.1.1") == True
-    assert ip_filter.should_exclude("172.16.0.1") == True
+    assert ip_filter.should_exclude("10.0.0.1")
+    assert ip_filter.should_exclude("192.168.1.1")
+    assert ip_filter.should_exclude("172.16.0.1")
     
     # Test loopback
-    assert ip_filter.should_exclude("127.0.0.1") == True
+    assert ip_filter.should_exclude("127.0.0.1")
     
     # Test multicast (including 239.x.x.x)
-    assert ip_filter.should_exclude("224.0.0.1") == True
-    assert ip_filter.should_exclude("239.255.255.250") == True
+    assert ip_filter.should_exclude("224.0.0.1")
+    assert ip_filter.should_exclude("239.255.255.250")
     
     # Test public IPs (should not be excluded)
-    assert ip_filter.should_exclude("8.8.8.8") == False
-    assert ip_filter.should_exclude("1.1.1.1") == False
-    assert ip_filter.should_exclude("93.184.216.34") == False
+    assert not ip_filter.should_exclude("8.8.8.8")
+    assert not ip_filter.should_exclude("1.1.1.1")
+    assert not ip_filter.should_exclude("93.184.216.34")
     
     print("✓ IPv4 bogon detection tests passed")
 
@@ -36,25 +36,25 @@ def test_ipv6_bogon_detection():
     ip_filter = IPFilter()
     
     # Test loopback
-    assert ip_filter.should_exclude("::1") == True
+    assert ip_filter.should_exclude("::1")
     
     # Test link-local
-    assert ip_filter.should_exclude("fe80::1") == True
+    assert ip_filter.should_exclude("fe80::1")
     
     # Test unique local addresses (ULA)
-    assert ip_filter.should_exclude("fc00::1") == True
-    assert ip_filter.should_exclude("fd00::1") == True
+    assert ip_filter.should_exclude("fc00::1")
+    assert ip_filter.should_exclude("fd00::1")
     
     # Test multicast
-    assert ip_filter.should_exclude("ff00::1") == True
-    assert ip_filter.should_exclude("ff02::1") == True
+    assert ip_filter.should_exclude("ff00::1")
+    assert ip_filter.should_exclude("ff02::1")
     
     # Test documentation
-    assert ip_filter.should_exclude("2001:db8::1") == True
+    assert ip_filter.should_exclude("2001:db8::1")
     
     # Test public IPv6 (should not be excluded)
-    assert ip_filter.should_exclude("2001:4860:4860::8888") == False
-    assert ip_filter.should_exclude("2606:4700:4700::1111") == False
+    assert not ip_filter.should_exclude("2001:4860:4860::8888")
+    assert not ip_filter.should_exclude("2606:4700:4700::1111")
     
     print("✓ IPv6 bogon detection tests passed")
 
@@ -64,10 +64,10 @@ def test_multicast_detection():
     ip_filter = IPFilter()
     
     # Test various multicast addresses
-    assert ip_filter.should_exclude("224.0.0.1") == True  # All hosts
-    assert ip_filter.should_exclude("224.0.0.2") == True  # All routers
-    assert ip_filter.should_exclude("239.0.0.1") == True  # Organization-local
-    assert ip_filter.should_exclude("239.255.255.250") == True  # SSDP
+    assert ip_filter.should_exclude("224.0.0.1")  # All hosts
+    assert ip_filter.should_exclude("224.0.0.2")  # All routers
+    assert ip_filter.should_exclude("239.0.0.1")  # Organization-local
+    assert ip_filter.should_exclude("239.255.255.250")  # SSDP
     
     print("✓ Multicast detection tests passed")
 
@@ -77,15 +77,15 @@ def test_custom_exclusions():
     # Test with custom IPv4 exclusions
     ip_filter = IPFilter(custom_exclusions=["1.2.3.0/24", "5.6.7.8/32"], include_default_bogons=True)
     
-    assert ip_filter.should_exclude("1.2.3.1") == True
-    assert ip_filter.should_exclude("1.2.3.255") == True
-    assert ip_filter.should_exclude("5.6.7.8") == True
-    assert ip_filter.should_exclude("1.2.4.1") == False
+    assert ip_filter.should_exclude("1.2.3.1")
+    assert ip_filter.should_exclude("1.2.3.255")
+    assert ip_filter.should_exclude("5.6.7.8")
+    assert not ip_filter.should_exclude("1.2.4.1")
     
     # Test with custom IPv6 exclusions
     ip_filter_v6 = IPFilter(custom_exclusions=["2001:db9::/32"], include_default_bogons=True)
-    assert ip_filter_v6.should_exclude("2001:db9::1") == True
-    assert ip_filter_v6.should_exclude("2001:dba::1") == False
+    assert ip_filter_v6.should_exclude("2001:db9::1")
+    assert not ip_filter_v6.should_exclude("2001:dba::1")
     
     print("✓ Custom exclusions tests passed")
 
@@ -96,15 +96,15 @@ def test_custom_only_no_bogons():
     ip_filter = IPFilter(custom_exclusions=["1.2.3.0/24"], include_default_bogons=False)
     
     # Custom IP should be excluded
-    assert ip_filter.should_exclude("1.2.3.1") == True
+    assert ip_filter.should_exclude("1.2.3.1")
     
     # Bogons should NOT be excluded (since include_default_bogons=False)
-    assert ip_filter.should_exclude("192.168.1.1") == False
-    assert ip_filter.should_exclude("10.0.0.1") == False
-    assert ip_filter.should_exclude("239.255.255.250") == False
+    assert not ip_filter.should_exclude("192.168.1.1")
+    assert not ip_filter.should_exclude("10.0.0.1")
+    assert not ip_filter.should_exclude("239.255.255.250")
     
     # Public IPs should not be excluded
-    assert ip_filter.should_exclude("8.8.8.8") == False
+    assert not ip_filter.should_exclude("8.8.8.8")
     
     print("✓ Custom-only (no bogons) tests passed")
 
@@ -137,9 +137,9 @@ def test_invalid_ip():
     ip_filter = IPFilter()
     
     # Invalid IPs should be excluded
-    assert ip_filter.should_exclude("not.an.ip") == True
-    assert ip_filter.should_exclude("999.999.999.999") == True
-    assert ip_filter.should_exclude("") == True
+    assert ip_filter.should_exclude("not.an.ip")
+    assert ip_filter.should_exclude("999.999.999.999")
+    assert ip_filter.should_exclude("")
     
     print("✓ Invalid IP handling tests passed")
 
@@ -149,18 +149,18 @@ def test_edge_cases():
     ip_filter = IPFilter()
     
     # Test broadcast address
-    assert ip_filter.should_exclude("255.255.255.255") == True
+    assert ip_filter.should_exclude("255.255.255.255")
     
     # Test this network
-    assert ip_filter.should_exclude("0.0.0.0") == True
+    assert ip_filter.should_exclude("0.0.0.0")
     
     # Test link-local
-    assert ip_filter.should_exclude("169.254.1.1") == True
+    assert ip_filter.should_exclude("169.254.1.1")
     
     # Test documentation addresses
-    assert ip_filter.should_exclude("192.0.2.1") == True
-    assert ip_filter.should_exclude("198.51.100.1") == True
-    assert ip_filter.should_exclude("203.0.113.1") == True
+    assert ip_filter.should_exclude("192.0.2.1")
+    assert ip_filter.should_exclude("198.51.100.1")
+    assert ip_filter.should_exclude("203.0.113.1")
     
     print("✓ Edge case tests passed")
 
