@@ -4,6 +4,7 @@ import paramiko
 import os
 import tempfile
 import time
+import base64
 from typing import Optional, Literal
 
 
@@ -13,6 +14,7 @@ class RemoteCaptureError(Exception):
 
 
 CaptureMethod = Literal["auto", "timeout", "tcpdump-G", "background", "packet-count"]
+TransferMethod = Literal["auto", "sftp", "cat", "base64"]
 
 # Exit code constants for different capture methods
 TIMEOUT_EXIT_CODE = 124  # Exit code when timeout command terminates the process
@@ -55,6 +57,33 @@ def _check_tcpdump_G_support(ssh: paramiko.SSHClient) -> bool:
     return output == 'supported'
 
 
+def _detect_transfer_method(ssh: paramiko.SSHClient) -> str:
+    """
+    Automatically detect the best available file transfer method on the remote system.
+    
+    Args:
+        ssh: Active SSH client connection
+        
+    Returns:
+        str: Best available transfer method ('sftp', 'base64', or 'cat')
+    """
+    # Check if SFTP subsystem is available
+    try:
+        sftp = ssh.open_sftp()
+        sftp.close()
+        return 'sftp'
+    except Exception:
+        # SFTP not available, try fallbacks
+        pass
+    
+    # Check if base64 command exists (for binary-safe transfer)
+    if _check_command_exists(ssh, 'base64'):
+        return 'base64'
+    
+    # Fallback to cat (may have issues with binary data on some terminals)
+    return 'cat'
+
+
 def _detect_best_capture_method(ssh: paramiko.SSHClient) -> str:
     """
     Automatically detect the best available capture method on the remote system.
@@ -75,11 +104,144 @@ def _detect_best_capture_method(ssh: paramiko.SSHClient) -> str:
         return 'background'
 
 
+def _transfer_via_sftp(ssh: paramiko.SSHClient, remote_path: str, local_path: str) -> None:
+    """
+    Transfer file via SFTP.
+    
+    Args:
+        ssh: Active SSH client connection
+        remote_path: Path to remote file
+        local_path: Path to save local file
+        
+    Raises:
+        Exception: If SFTP transfer fails
+    """
+    sftp = None
+    try:
+        sftp = ssh.open_sftp()
+        
+        # Check if file exists and has content
+        try:
+            file_stat = sftp.stat(remote_path)
+            if file_stat.st_size == 0:
+                raise RemoteCaptureError("Captured file is empty. Check interface name and permissions.")
+        except FileNotFoundError:
+            raise RemoteCaptureError(f"Remote capture file not found: {remote_path}")
+        
+        sftp.get(remote_path, local_path)
+        
+        # Clean up remote file
+        try:
+            sftp.remove(remote_path)
+        except Exception as e:
+            print(f"Warning: Could not remove remote file: {e}")
+    finally:
+        if sftp:
+            sftp.close()
+
+
+def _transfer_via_cat(ssh: paramiko.SSHClient, remote_path: str, local_path: str) -> None:
+    """
+    Transfer file using cat command (direct read).
+    
+    Args:
+        ssh: Active SSH client connection
+        remote_path: Path to remote file
+        local_path: Path to save local file
+        
+    Raises:
+        Exception: If cat transfer fails
+    """
+    # First check if file exists and has content
+    check_cmd = f"[ -f {remote_path} ] && [ -s {remote_path} ] && echo 'exists' || echo 'not_found'"
+    stdin, stdout, stderr = ssh.exec_command(check_cmd)
+    if stdout.read().decode('utf-8').strip() != 'exists':
+        raise RemoteCaptureError(f"Remote capture file not found or is empty: {remote_path}")
+    
+    # Transfer file using cat
+    stdin, stdout, stderr = ssh.exec_command(f'cat {remote_path}')
+    stdout.channel.settimeout(60)
+    
+    with open(local_path, 'wb') as f:
+        while True:
+            data = stdout.read(65536)  # Read in 64KB chunks
+            if not data:
+                break
+            f.write(data)
+    
+    # Check for errors
+    error = stderr.read().decode('utf-8')
+    if error and 'No such file' in error:
+        raise RemoteCaptureError(f"Failed to read remote file: {error}")
+    
+    # Verify file was written
+    if not os.path.exists(local_path) or os.path.getsize(local_path) == 0:
+        raise RemoteCaptureError("Transfer failed: local file is empty")
+    
+    # Clean up remote file
+    try:
+        stdin, stdout, stderr = ssh.exec_command(f'rm -f {remote_path}')
+        stdout.channel.recv_exit_status()  # Wait for completion
+    except Exception as e:
+        print(f"Warning: Could not remove remote file: {e}")
+
+
+def _transfer_via_base64(ssh: paramiko.SSHClient, remote_path: str, local_path: str) -> None:
+    """
+    Transfer file using base64 encoding (most compatible, binary-safe).
+    
+    Args:
+        ssh: Active SSH client connection
+        remote_path: Path to remote file
+        local_path: Path to save local file
+        
+    Raises:
+        Exception: If base64 transfer fails
+    """
+    # First check if file exists and has content
+    check_cmd = f"[ -f {remote_path} ] && [ -s {remote_path} ] && echo 'exists' || echo 'not_found'"
+    stdin, stdout, stderr = ssh.exec_command(check_cmd)
+    if stdout.read().decode('utf-8').strip() != 'exists':
+        raise RemoteCaptureError(f"Remote capture file not found or is empty: {remote_path}")
+    
+    # Transfer file using base64 encoding
+    stdin, stdout, stderr = ssh.exec_command(f'base64 {remote_path}')
+    stdout.channel.settimeout(60)
+    
+    # Read all encoded data
+    encoded_data = stdout.read()
+    
+    # Check for errors
+    error = stderr.read().decode('utf-8')
+    if error and 'No such file' in error:
+        raise RemoteCaptureError(f"Failed to read remote file: {error}")
+    
+    # Decode and write to local file
+    try:
+        decoded_data = base64.b64decode(encoded_data)
+        with open(local_path, 'wb') as f:
+            f.write(decoded_data)
+    except Exception as e:
+        raise RemoteCaptureError(f"Failed to decode base64 data: {e}")
+    
+    # Verify file was written
+    if not os.path.exists(local_path) or os.path.getsize(local_path) == 0:
+        raise RemoteCaptureError("Transfer failed: local file is empty")
+    
+    # Clean up remote file
+    try:
+        stdin, stdout, stderr = ssh.exec_command(f'rm -f {remote_path}')
+        stdout.channel.recv_exit_status()  # Wait for completion
+    except Exception as e:
+        print(f"Warning: Could not remove remote file: {e}")
+
+
 def _transfer_file_with_retry(host: str, username: str, password: str, 
                              remote_path: str, local_path: str, 
+                             transfer_method: str = 'sftp',
                              max_retries: int = 3, timeout: int = 30) -> None:
     """
-    Transfer file via SFTP with retry logic using a fresh SSH connection.
+    Transfer file with retry logic using a fresh SSH connection.
     
     Args:
         host: Remote device IP or hostname
@@ -87,6 +249,7 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
         password: SSH password
         remote_path: Path to remote file
         local_path: Path to save local file
+        transfer_method: Transfer method to use ('sftp', 'cat', or 'base64')
         max_retries: Maximum number of retry attempts (default: 3)
         timeout: Connection timeout in seconds (default: 30)
         
@@ -97,7 +260,6 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
     
     for attempt in range(max_retries):
         ssh_transfer = None
-        sftp = None
         try:
             # Create a fresh SSH connection for file transfer
             ssh_transfer = paramiko.SSHClient()
@@ -108,25 +270,17 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
             ssh_transfer.set_missing_host_key_policy(paramiko.AutoAddPolicy())
             ssh_transfer.connect(host, username=username, password=password, timeout=timeout)
             
-            # Open SFTP session and transfer file
-            sftp = ssh_transfer.open_sftp()
+            # Use the appropriate transfer method
+            if transfer_method == 'sftp':
+                _transfer_via_sftp(ssh_transfer, remote_path, local_path)
+            elif transfer_method == 'cat':
+                _transfer_via_cat(ssh_transfer, remote_path, local_path)
+            elif transfer_method == 'base64':
+                _transfer_via_base64(ssh_transfer, remote_path, local_path)
+            else:
+                raise RemoteCaptureError(f"Unknown transfer method: {transfer_method}")
             
-            # Check if file exists and has content
-            try:
-                file_stat = sftp.stat(remote_path)
-                if file_stat.st_size == 0:
-                    raise RemoteCaptureError("Captured file is empty. Check interface name and permissions.")
-            except FileNotFoundError:
-                raise RemoteCaptureError(f"Remote capture file not found: {remote_path}")
-            
-            sftp.get(remote_path, local_path)
             print(f"File transferred successfully to {local_path}")
-            
-            # Clean up remote file
-            try:
-                sftp.remove(remote_path)
-            except Exception as e:
-                print(f"Warning: Could not remove remote file: {e}")
             
             # Success - return without exception
             return
@@ -141,8 +295,6 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
             else:
                 print(f"Transfer attempt {attempt + 1} failed: {str(e)}")
         finally:
-            if sftp:
-                sftp.close()
             if ssh_transfer:
                 ssh_transfer.close()
     
@@ -155,7 +307,8 @@ def capture_remote_packets(host: str, username: str, password: str,
                           output_file: Optional[str] = None,
                           capture_method: CaptureMethod = "auto",
                           packet_count: int = 1000,
-                          keep_alive: int = 30) -> str:
+                          keep_alive: int = 30,
+                          transfer_method: TransferMethod = "auto") -> str:
     """
     Capture packets from a remote device via SSH.
     
@@ -174,6 +327,11 @@ def capture_remote_packets(host: str, username: str, password: str,
             - "packet-count": Use packet count limit (-c flag)
         packet_count: Number of packets to capture when using "packet-count" method (default: 1000)
         keep_alive: SSH keep-alive interval in seconds (default: 30, must be positive)
+        transfer_method: File transfer method to use. Options:
+            - "auto": Automatically detect best available method (default)
+            - "sftp": Use SFTP subsystem (fastest, requires SFTP support)
+            - "cat": Use cat command (works on all systems)
+            - "base64": Use base64 encoding (most compatible, binary-safe)
         
     Returns:
         str: Path to the local pcap file
@@ -226,6 +384,23 @@ def capture_remote_packets(host: str, username: str, password: str,
             elif selected_method == "tcpdump-G" and not _check_tcpdump_G_support(ssh):
                 raise RemoteCaptureError("tcpdump does not support -G flag on remote device. Use --capture-method auto to auto-detect.")
             print(f"Using requested capture method: {selected_method}")
+        
+        # Detect or validate transfer method
+        if transfer_method == "auto":
+            selected_transfer = _detect_transfer_method(ssh)
+            print(f"Auto-detected transfer method: {selected_transfer}")
+        else:
+            selected_transfer = transfer_method
+            # Validate that the requested method is available
+            if selected_transfer == "sftp":
+                try:
+                    test_sftp = ssh.open_sftp()
+                    test_sftp.close()
+                except Exception:
+                    raise RemoteCaptureError("SFTP subsystem not available on remote device. Use --transfer-method auto to auto-detect.")
+            elif selected_transfer == "base64" and not _check_command_exists(ssh, 'base64'):
+                raise RemoteCaptureError("base64 command not found on remote device. Use --transfer-method auto to auto-detect.")
+            print(f"Using requested transfer method: {selected_transfer}")
         
         # Build capture command based on selected method
         if selected_method == "timeout":
@@ -291,8 +466,9 @@ def capture_remote_packets(host: str, username: str, password: str,
         
         print("Capture completed. Transferring file...")
         
-        # Transfer the file back via SFTP using a fresh connection with retry logic
-        _transfer_file_with_retry(host, username, password, remote_pcap, local_pcap)
+        # Transfer the file back using a fresh connection with retry logic
+        _transfer_file_with_retry(host, username, password, remote_pcap, local_pcap, 
+                                 transfer_method=selected_transfer)
         
         return local_pcap
         
