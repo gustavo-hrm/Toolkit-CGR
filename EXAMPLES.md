@@ -57,7 +57,63 @@ python main.py --pcap capture.pcap --output report.txt
 - Saves the report to `report.txt`
 - Also displays the report in terminal
 
-## Example 4: Continuous Monitoring
+## Example 4: Advanced Remote Capture Options
+
+The toolkit supports multiple capture and transfer methods for compatibility with different remote systems.
+
+### Capture Methods
+```bash
+# Auto-detect best capture method (default)
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60
+
+# Force timeout method (requires timeout command)
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --capture-method timeout
+
+# Force background method (for systems without timeout)
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --capture-method background
+
+# Use packet count instead of time duration
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --capture-method packet-count --packet-count 5000
+```
+
+### Transfer Methods
+```bash
+# Auto-detect best transfer method (default)
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60
+
+# Force cat method for embedded devices
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --transfer-method cat
+
+# Use base64 for maximum compatibility
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --transfer-method base64
+```
+
+### Combining Options
+```bash
+# Use background capture with cat transfer for embedded devices
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --capture-method background --transfer-method cat
+
+# Adjust SSH keep-alive for long captures
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 300 \
+               --keep-alive 60
+```
+
+## Example 5: Continuous Monitoring
 
 For continuous monitoring, you can capture packets periodically:
 
@@ -74,7 +130,7 @@ while true; do
 done
 ```
 
-## Example 5: Analyzing Specific Traffic
+## Example 6: Analyzing Specific Traffic
 
 To analyze specific types of traffic, you can filter the PCAP file first using tshark:
 
@@ -109,6 +165,39 @@ These flows may indicate:
 - Services that are down
 
 ## Troubleshooting Examples
+
+### Example: File Transfer Fails with "EOF during negotiation"
+If you get "EOF during negotiation" errors during file transfer, this means the remote device doesn't support SFTP subsystem. The toolkit will automatically detect and use alternative transfer methods.
+
+**Using Auto-Detection (Recommended):**
+```bash
+# Auto-detection is enabled by default
+python main.py --remote 192.168.1.100 --user admin --password secret --interface eth0 --duration 60
+```
+
+The toolkit will try methods in this order:
+1. **SFTP** (fastest, requires SFTP subsystem)
+2. **Base64** (binary-safe, requires base64 command)
+3. **Cat** (universal fallback, works on all Unix-like systems)
+
+**Manually Specify Transfer Method:**
+```bash
+# Force cat method for embedded devices without SFTP
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --transfer-method cat
+
+# Force base64 for maximum compatibility
+python main.py --remote 192.168.1.100 --user admin --password secret \
+               --interface eth0 --duration 60 \
+               --transfer-method base64
+```
+
+**Transfer Method Options:**
+- `auto` (default): Automatically detect best method
+- `sftp`: Use SFTP subsystem (fastest, may not work on embedded devices)
+- `cat`: Use cat command (works on all systems, direct binary transfer)
+- `base64`: Use base64 encoding (most compatible, binary-safe)
 
 ### Example: Interface Not Found
 If you get an error about the interface not existing:

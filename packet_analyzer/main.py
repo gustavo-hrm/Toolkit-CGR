@@ -58,6 +58,10 @@ Examples:
     parser.add_argument('--keep-alive', type=int, 
                        default=30,
                        help='SSH keep-alive interval in seconds to prevent connection drops during long captures (default: 30)')
+    parser.add_argument('--transfer-method', type=str, 
+                       choices=['auto', 'sftp', 'cat', 'base64'],
+                       default='auto',
+                       help='File transfer method to use (default: auto). Options: auto, sftp, cat, base64')
     
     # Optional arguments
     parser.add_argument('--output', type=str, 
@@ -88,7 +92,8 @@ Examples:
                 duration=args.duration,
                 capture_method=args.capture_method,
                 packet_count=args.packet_count,
-                keep_alive=args.keep_alive
+                keep_alive=args.keep_alive,
+                transfer_method=args.transfer_method
             )
             temp_file = True
         else:
