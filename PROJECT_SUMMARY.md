@@ -3,9 +3,33 @@
 ## Overview
 This project implements a complete Python-based packet capture and analysis toolkit using PyShark. The toolkit can process network packets from both local PCAP files and remote devices via SSH.
 
-## Project Status: ✅ COMPLETE
+## Project Status: ✅ COMPLETE + ENHANCED
 
-All requirements from the problem statement have been successfully implemented and tested.
+All requirements from the problem statement have been successfully implemented and tested. An additional enhancement has been added to display both source and destination ports in flow analysis.
+
+## Recent Enhancement (Latest Update)
+
+### Source and Destination Port Display
+The flow analysis now displays **both source and destination ports** for flows without response, enabling better identification of blocked ports:
+
+**Before:**
+```
+Source IP           Destination IP      Port      Protocol
+------------------  ------------------  --------  ----------
+192.168.1.50        10.0.0.100          443       TCP
+```
+
+**After:**
+```
+Source IP           Src Port    Destination IP      Dst Port    Protocol  
+------------------  ----------  ------------------  ----------  ----------
+192.168.1.100       50200       10.0.0.100          443         TCP       
+```
+
+This enhancement allows detection of:
+- Firewall rules blocking specific source ports
+- Egress filtering on client-side ports
+- Complete flow information for network analysis
 
 ## Implementation Details
 
