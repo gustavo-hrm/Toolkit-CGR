@@ -75,7 +75,7 @@ def test_multicast_detection():
 def test_custom_exclusions():
     """Test custom IP exclusions."""
     # Test with custom IPv4 exclusions
-    ip_filter = IPFilter(custom_exclusions=["1.2.3.0/24", "5.6.7.8/32"])
+    ip_filter = IPFilter(custom_exclusions=["1.2.3.0/24", "5.6.7.8/32"], include_default_bogons=True)
     
     assert ip_filter.should_exclude("1.2.3.1") == True
     assert ip_filter.should_exclude("1.2.3.255") == True
@@ -83,11 +83,30 @@ def test_custom_exclusions():
     assert ip_filter.should_exclude("1.2.4.1") == False
     
     # Test with custom IPv6 exclusions
-    ip_filter_v6 = IPFilter(custom_exclusions=["2001:db9::/32"])
+    ip_filter_v6 = IPFilter(custom_exclusions=["2001:db9::/32"], include_default_bogons=True)
     assert ip_filter_v6.should_exclude("2001:db9::1") == True
     assert ip_filter_v6.should_exclude("2001:dba::1") == False
     
     print("✓ Custom exclusions tests passed")
+
+
+def test_custom_only_no_bogons():
+    """Test custom exclusions without default bogons."""
+    # Test with only custom exclusions, no default bogons
+    ip_filter = IPFilter(custom_exclusions=["1.2.3.0/24"], include_default_bogons=False)
+    
+    # Custom IP should be excluded
+    assert ip_filter.should_exclude("1.2.3.1") == True
+    
+    # Bogons should NOT be excluded (since include_default_bogons=False)
+    assert ip_filter.should_exclude("192.168.1.1") == False
+    assert ip_filter.should_exclude("10.0.0.1") == False
+    assert ip_filter.should_exclude("239.255.255.250") == False
+    
+    # Public IPs should not be excluded
+    assert ip_filter.should_exclude("8.8.8.8") == False
+    
+    print("✓ Custom-only (no bogons) tests passed")
 
 
 def test_filter_ips_list():
@@ -151,6 +170,7 @@ if __name__ == "__main__":
     test_ipv6_bogon_detection()
     test_multicast_detection()
     test_custom_exclusions()
+    test_custom_only_no_bogons()
     test_filter_ips_list()
     test_invalid_ip()
     test_edge_cases()

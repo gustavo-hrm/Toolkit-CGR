@@ -25,6 +25,12 @@ Examples:
   # Analyze a local PCAP file
   python main.py --pcap capture.pcap
   
+  # Analyze with bogons included (no filtering)
+  python main.py --pcap capture.pcap --include-bogons
+  
+  # Add custom exclusions
+  python main.py --pcap capture.pcap --exclude-ips "1.2.3.0/24,10.50.0.0/16"
+  
   # Capture remotely using streaming (default, like Wireshark)
   python main.py --remote 192.168.1.100 --user admin --password secret --interface eth0 --duration 60
   
@@ -98,17 +104,19 @@ Examples:
     if args.exclude_ips:
         custom_exclusions = [ip.strip() for ip in args.exclude_ips.split(',') if ip.strip()]
     
-    # Create IP filter (None if --include-bogons is set)
+    # Create IP filter (None if --include-bogons is set and no custom exclusions)
     ip_filter = None
     if not args.include_bogons:
-        ip_filter = IPFilter(custom_exclusions=custom_exclusions)
+        # Default mode: exclude bogons and custom IPs
+        ip_filter = IPFilter(custom_exclusions=custom_exclusions, include_default_bogons=True)
         print(f"\nIP filtering enabled: Excluding bogon and multicast addresses")
         if custom_exclusions:
             print(f"Additional exclusions: {', '.join(custom_exclusions)}")
     elif custom_exclusions:
-        # Even with --include-bogons, respect custom exclusions
-        ip_filter = IPFilter(custom_exclusions=custom_exclusions)
-        print(f"\nCustom IP exclusions: {', '.join(custom_exclusions)}")
+        # Include bogons but exclude custom IPs only
+        ip_filter = IPFilter(custom_exclusions=custom_exclusions, include_default_bogons=False)
+        print(f"\nCustom IP exclusions only: {', '.join(custom_exclusions)}")
+        print(f"Bogon/multicast addresses will be included in analysis")
     
     # Validate remote mode arguments
     if args.remote:

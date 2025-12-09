@@ -43,15 +43,21 @@ BOGON_IPV6_RANGES = [
 class IPFilter:
     """Filter for excluding bogon and multicast IP addresses."""
     
-    def __init__(self, custom_exclusions: List[str] = None):
+    def __init__(self, custom_exclusions: List[str] = None, include_default_bogons: bool = True):
         """
         Initialize IP filter with default bogon/multicast ranges.
         
         Args:
             custom_exclusions: Additional IP ranges to exclude (CIDR format)
+            include_default_bogons: If True, include default bogon/multicast ranges (default: True)
         """
-        self.ipv4_networks = [ipaddress.ip_network(net) for net in BOGON_IPV4_RANGES]
-        self.ipv6_networks = [ipaddress.ip_network(net) for net in BOGON_IPV6_RANGES]
+        self.ipv4_networks = []
+        self.ipv6_networks = []
+        
+        # Add default bogon ranges if requested
+        if include_default_bogons:
+            self.ipv4_networks = [ipaddress.ip_network(net) for net in BOGON_IPV4_RANGES]
+            self.ipv6_networks = [ipaddress.ip_network(net) for net in BOGON_IPV6_RANGES]
         
         # Add custom exclusions
         if custom_exclusions:
