@@ -1,21 +1,23 @@
 """DNS query extraction module."""
 
 import pyshark
-from typing import List, Dict
+from typing import List, Dict, Optional
+from ip_filter import IPFilter
 
 
-def extract_dns_queries(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
+def extract_dns_queries(capture: pyshark.FileCapture, ip_filter: Optional[IPFilter] = None) -> List[Dict[str, str]]:
     """
     Extract DNS queries and their responses from packet capture.
     
     Args:
         capture: PyShark capture object
+        ip_filter: Optional IPFilter to mark bogon addresses in DNS responses
         
     Returns:
         List of dictionaries containing DNS query information:
         - domain: Queried domain name
         - resolved_ips: List of resolved IP addresses
-        - status: Response status (e.g., 'Success', 'No Such Name', etc.)
+        - status: Response status (e.g., 'Success', 'No Such Name', 'Bogon', etc.)
     """
     dns_records = []
     dns_queries = {}  # Track queries by transaction ID
@@ -109,6 +111,12 @@ def extract_dns_queries(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
                         'resolved_ips': list(set(resolved_ips)),  # Remove duplicates
                         'status': status
                     }
+                    
+                    # Check if any resolved IPs are bogons
+                    if ip_filter and resolved_ips:
+                        bogon_ips = [ip for ip in resolved_ips if ip_filter.should_exclude(ip)]
+                        if bogon_ips:
+                            dns_record['status'] = 'Bogon'
                     
                     # If we have the matching query, update it
                     if query_id and query_id in dns_queries:

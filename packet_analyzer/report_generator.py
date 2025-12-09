@@ -4,17 +4,26 @@ from typing import List, Dict
 
 
 def generate_report(dns_records: List[Dict[str, str]], 
-                   flows_without_response: List[Dict[str, str]]) -> None:
+                   flows_without_response: List[Dict[str, str]],
+                   excluded_count: int = 0) -> None:
     """
     Generate a formatted terminal report of the packet analysis.
     
     Args:
         dns_records: List of DNS query records
         flows_without_response: List of flows without responses
+        excluded_count: Number of flows excluded due to bogon/multicast filtering
     """
     print("\n" + "="*80)
     print(" PACKET ANALYSIS REPORT".center(80))
     print("="*80 + "\n")
+    
+    # Exclusion summary
+    if excluded_count > 0:
+        print("─" * 80)
+        print(" EXCLUSION SUMMARY".center(80))
+        print("─" * 80)
+        print(f"\nFlows excluded (bogon/multicast addresses): {excluded_count}\n")
     
     # DNS Section
     print("─" * 80)
@@ -79,7 +88,8 @@ def generate_report(dns_records: List[Dict[str, str]],
 
 def save_report_to_file(dns_records: List[Dict[str, str]], 
                         flows_without_response: List[Dict[str, str]],
-                        output_file: str) -> None:
+                        output_file: str,
+                        excluded_count: int = 0) -> None:
     """
     Save the report to a text file.
     
@@ -87,6 +97,7 @@ def save_report_to_file(dns_records: List[Dict[str, str]],
         dns_records: List of DNS query records
         flows_without_response: List of flows without responses
         output_file: Path to output file
+        excluded_count: Number of flows excluded due to bogon/multicast filtering
     """
     import sys
     from io import StringIO
@@ -96,7 +107,7 @@ def save_report_to_file(dns_records: List[Dict[str, str]],
     sys.stdout = StringIO()
     
     # Generate report
-    generate_report(dns_records, flows_without_response)
+    generate_report(dns_records, flows_without_response, excluded_count)
     
     # Get the captured output
     report_content = sys.stdout.getvalue()
