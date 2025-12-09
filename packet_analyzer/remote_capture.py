@@ -101,6 +101,10 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
         try:
             # Create a fresh SSH connection for file transfer
             ssh_transfer = paramiko.SSHClient()
+            # WARNING: AutoAddPolicy automatically accepts unknown host keys.
+            # This is a security risk in production. For better security:
+            # 1. Use LoadSystemHostKeys() to load known hosts
+            # 2. Verify host keys manually before adding
             ssh_transfer.set_missing_host_key_policy(paramiko.AutoAddPolicy())
             ssh_transfer.connect(host, username=username, password=password, timeout=timeout)
             
