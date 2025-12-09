@@ -86,7 +86,7 @@ def extract_dns_queries(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
                                 for field in dns._all_fields:
                                     if field.name == 'dns.a':
                                         resolved_ips.append(field.show)
-                            except:
+                            except Exception:
                                 pass
                     
                     # Extract AAAA records (IPv6 addresses)
@@ -100,7 +100,7 @@ def extract_dns_queries(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
                                 for field in dns._all_fields:
                                     if field.name == 'dns.aaaa':
                                         resolved_ips.append(field.show)
-                            except:
+                            except Exception:
                                 pass
                     
                     # Create or update DNS record

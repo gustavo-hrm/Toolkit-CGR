@@ -72,23 +72,30 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
                     continue  # Skip non-IP packets
                 
                 # Get protocol and port information
+                src_port = None
                 if hasattr(packet, 'tcp'):
                     protocol = 'TCP'
+                    src_port = packet.tcp.srcport
                     dst_port = packet.tcp.dstport
                 elif hasattr(packet, 'udp'):
                     protocol = 'UDP'
+                    src_port = packet.udp.srcport
                     dst_port = packet.udp.dstport
                 elif hasattr(packet, 'icmp'):
                     protocol = 'ICMP'
+                    src_port = 'N/A'
                     dst_port = 'N/A'
                 elif hasattr(packet, 'icmpv6'):
                     protocol = 'ICMPv6'
+                    src_port = 'N/A'
                     dst_port = 'N/A'
                 else:
                     continue  # Skip non-TCP/UDP/ICMP packets
                 
-                # Create flow key
+                # Create flow key (simplified: uses dst_port for both directions)
+                # This is a heuristic approach to detect flows without responses
                 flow_key = (src_ip, dst_ip, dst_port, protocol)
+                # For reverse direction, swap IPs but keep dst_port as the service port
                 reverse_key = (dst_ip, src_ip, dst_port, protocol)
                 
                 # Check if this is a response to an existing flow

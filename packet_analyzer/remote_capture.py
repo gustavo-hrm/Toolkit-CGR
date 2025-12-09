@@ -49,6 +49,10 @@ def capture_remote_packets(host: str, username: str, password: str,
         # Connect to remote host
         print(f"Connecting to {host}...")
         ssh = paramiko.SSHClient()
+        # WARNING: AutoAddPolicy automatically accepts unknown host keys.
+        # This is a security risk in production. For better security:
+        # 1. Use LoadSystemHostKeys() to load known hosts
+        # 2. Verify host keys manually before adding
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         ssh.connect(host, username=username, password=password, timeout=10)
         

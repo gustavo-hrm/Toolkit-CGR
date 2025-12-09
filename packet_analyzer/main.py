@@ -7,9 +7,6 @@ import argparse
 import sys
 import os
 
-# Add packet_analyzer to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'packet_analyzer'))
-
 from remote_capture import capture_remote_packets, RemoteCaptureError
 from local_capture import load_pcap_file, LocalCaptureError
 from flow_analyzer import analyze_flows
