@@ -130,8 +130,10 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
         except Exception as e:
             last_error = e
             if attempt < max_retries - 1:
-                print(f"Transfer attempt {attempt + 1} failed: {str(e)}, retrying...")
-                time.sleep(2)
+                # Use incremental delay: 2, 4, 6 seconds etc.
+                delay = 2 * (attempt + 1)
+                print(f"Transfer attempt {attempt + 1} failed: {str(e)}, retrying in {delay}s...")
+                time.sleep(delay)
             else:
                 print(f"Transfer attempt {attempt + 1} failed: {str(e)}")
         finally:
@@ -167,7 +169,7 @@ def capture_remote_packets(host: str, username: str, password: str,
             - "background": Use background process with sleep and kill
             - "packet-count": Use packet count limit (-c flag)
         packet_count: Number of packets to capture when using "packet-count" method (default: 1000)
-        keep_alive: SSH keep-alive interval in seconds (default: 30)
+        keep_alive: SSH keep-alive interval in seconds (default: 30, must be positive)
         
     Returns:
         str: Path to the local pcap file
@@ -175,6 +177,10 @@ def capture_remote_packets(host: str, username: str, password: str,
     Raises:
         RemoteCaptureError: If capture fails
     """
+    # Validate keep_alive parameter
+    if keep_alive <= 0:
+        raise RemoteCaptureError("keep_alive must be a positive value")
+    
     ssh = None
     
     try:
