@@ -101,6 +101,46 @@ def _check_tcpdump_G_support(ssh: paramiko.SSHClient) -> bool:
     return output == 'supported'
 
 
+def _detect_tcpdump_path(ssh: paramiko.SSHClient, custom_path: Optional[str] = None) -> str:
+    """
+    Detect the correct tcpdump path on the remote system.
+    
+    Args:
+        ssh: Active SSH client connection
+        custom_path: Optional custom tcpdump path provided by user
+        
+    Returns:
+        str: Path to tcpdump executable
+        
+    Raises:
+        RemoteCaptureError: If tcpdump is not found
+    """
+    # If custom path is provided, verify it exists and is executable
+    if custom_path:
+        check_cmd = f"command -v {custom_path} > /dev/null 2>&1 && echo 'exists' || [ -x {custom_path} ] && echo 'exists' || echo 'not_found'"
+        stdin, stdout, stderr = ssh.exec_command(check_cmd)
+        if 'exists' in stdout.read().decode('utf-8'):
+            return custom_path
+        raise RemoteCaptureError(f"Specified tcpdump path not found or not executable: {custom_path}")
+    
+    # Check common paths in order of preference
+    paths_to_check = [
+        '/usr/sbin/tcpdump',
+        '/sbin/tcpdump',
+        '/usr/bin/tcpdump',
+        '/bin/tcpdump',
+        'tcpdump'  # Fallback to PATH
+    ]
+    
+    for path in paths_to_check:
+        check_cmd = f"command -v {path} > /dev/null 2>&1 && echo 'exists' || [ -x {path} ] && echo 'exists' || echo 'not_found'"
+        stdin, stdout, stderr = ssh.exec_command(check_cmd)
+        if 'exists' in stdout.read().decode('utf-8'):
+            return path
+    
+    raise RemoteCaptureError("tcpdump not found on remote device")
+
+
 def _detect_transfer_method(ssh: paramiko.SSHClient) -> str:
     """
     Automatically detect the best available file transfer method on the remote system.
@@ -370,7 +410,9 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
                                       interface: str, duration: int,
                                       output_file: Optional[str] = None,
                                       packet_count: Optional[int] = None,
-                                      keep_alive: int = 30) -> str:
+                                      keep_alive: int = 30,
+                                      tcpdump_path: Optional[str] = None,
+                                      verbose: bool = False) -> str:
     """
     Capture packets from a remote device via SSH using streaming.
     Packets are streamed directly through SSH - no file is created on remote device.
@@ -385,6 +427,8 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
         output_file: Local file path to save the captured pcap (optional)
         packet_count: Number of packets to capture (optional, overrides duration)
         keep_alive: SSH keep-alive interval in seconds (default: 30, must be positive)
+        tcpdump_path: Custom path to tcpdump executable (optional, auto-detect by default)
+        verbose: Show tcpdump stderr output for debugging (default: False)
         
     Returns:
         str: Path to the local pcap file
@@ -437,22 +481,54 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
         if transport:
             transport.set_keepalive(keep_alive)
         
+        # Detect tcpdump path
+        detected_tcpdump_path = _detect_tcpdump_path(ssh, tcpdump_path)
+        if tcpdump_path:
+            print(f"Using specified tcpdump path: {detected_tcpdump_path}")
+        else:
+            print(f"Auto-detected tcpdump path: {detected_tcpdump_path}")
+        
         # Build streaming capture command
+        # Use -Uw- format (no space before dash) for maximum compatibility
+        # -v: verbose output (helps with debugging)
+        # -v: add another -v for more verbosity
+        # -i: interface
         # -U: packet-buffered output (immediate)
         # -w -: write to stdout
         if packet_count:
-            capture_cmd = f"tcpdump -i {interface} -U -w - -c {packet_count} 2>/dev/null"
+            capture_cmd = f"{detected_tcpdump_path} -vvi {interface} -Uw- -c {packet_count}"
             print(f"Capturing {packet_count} packets from {interface}...")
         else:
             # Use background + sleep + kill for duration-based capture with streaming
-            capture_cmd = f"{{ tcpdump -i {interface} -U -w - 2>/dev/null & TCPDUMP_PID=$!; sleep {duration}; kill $TCPDUMP_PID 2>/dev/null; wait $TCPDUMP_PID 2>/dev/null; }}"
+            capture_cmd = f"{{ {detected_tcpdump_path} -vvi {interface} -Uw- & TCPDUMP_PID=$!; sleep {duration}; kill $TCPDUMP_PID 2>/dev/null; wait $TCPDUMP_PID 2>/dev/null; }}"
             print(f"Streaming capture from {interface} for {duration} seconds...")
         
         # Execute and stream
+        # get_pty=False is critical - we need to separate stdout (pcap data) from stderr (status messages)
         stdin, stdout, stderr = ssh.exec_command(capture_cmd, get_pty=False)
         
         # Stream directly to local file
         bytes_received = 0
+        stderr_output = []
+        
+        # Start a thread to read stderr if verbose mode is enabled
+        import threading
+        
+        def read_stderr():
+            """Read stderr in background to avoid blocking."""
+            try:
+                for line in stderr:
+                    line_str = line.strip()
+                    if line_str:
+                        stderr_output.append(line_str)
+                        if verbose:
+                            print(f"[tcpdump] {line_str}")
+            except Exception:
+                pass  # Ignore errors in stderr reading
+        
+        stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+        stderr_thread.start()
+        
         with open(local_pcap, 'wb') as f:
             while True:
                 data = stdout.read(STREAMING_CHUNK_SIZE)
@@ -461,11 +537,23 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
                 f.write(data)
                 bytes_received += len(data)
         
+        # Wait for stderr thread to finish (with timeout)
+        stderr_thread.join(timeout=2)
+        
         print(f"Capture completed. Received {bytes_received} bytes.")
+        
+        # Show stderr output if not in verbose mode but we got 0 bytes (debugging)
+        if bytes_received == 0 and stderr_output and not verbose:
+            print("\nTcpdump messages (may help diagnose the issue):")
+            for line in stderr_output:
+                print(f"  {line}")
         
         # Verify we received some data
         if bytes_received == 0:
-            raise RemoteCaptureError("Capture failed: No data received. Check interface name and permissions.")
+            error_msg = "Capture failed: No data received. Check interface name and permissions."
+            if stderr_output:
+                error_msg += f"\nTcpdump output: {'; '.join(stderr_output[:5])}"
+            raise RemoteCaptureError(error_msg)
         
         print(f"Saved to: {local_pcap}")
         

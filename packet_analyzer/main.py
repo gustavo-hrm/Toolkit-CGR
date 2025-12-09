@@ -30,6 +30,12 @@ Examples:
   # Capture with packet count limit
   python main.py --remote 192.168.1.100 --user admin --password secret --interface br0 --packet-count 1000
   
+  # Use custom tcpdump path (for devices with tcpdump at non-standard location)
+  python main.py --remote 192.168.1.100 --user admin --password secret --interface br0 --duration 60 --tcpdump-path /usr/sbin/tcpdump
+  
+  # Use verbose mode to see tcpdump debug output
+  python main.py --remote 192.168.1.100 --user admin --password secret --interface br0 --duration 60 --verbose
+  
   # Use legacy file-based capture (if streaming doesn't work)
   python main.py --remote 192.168.1.100 --user admin --password secret --interface eth0 --duration 60 --legacy-capture
   
@@ -69,6 +75,10 @@ Examples:
                        choices=['auto', 'sftp', 'cat', 'base64'],
                        default='auto',
                        help='File transfer method for legacy mode (default: auto). Options: auto, sftp, cat, base64')
+    parser.add_argument('--tcpdump-path', type=str,
+                       help='Custom path to tcpdump executable on remote device (optional, auto-detect by default). Example: /usr/sbin/tcpdump')
+    parser.add_argument('--verbose', '-v', action='store_true', default=False,
+                       help='Show tcpdump stderr output for debugging')
     
     # Optional arguments
     parser.add_argument('--output', type=str, 
@@ -105,7 +115,9 @@ Examples:
                     interface=args.interface,
                     duration=args.duration or 0,
                     packet_count=args.packet_count,
-                    keep_alive=args.keep_alive
+                    keep_alive=args.keep_alive,
+                    tcpdump_path=args.tcpdump_path,
+                    verbose=args.verbose
                 )
             else:
                 # Use legacy file-based capture
