@@ -1,35 +1,27 @@
 # Packet Analyzer Toolkit - Project Summary
 
 ## Overview
-This project implements a complete Python-based packet capture and analysis toolkit using PyShark. The toolkit can process network packets from both local PCAP files and remote devices via SSH.
+This project implements a complete Python-based packet capture and analysis toolkit using PyShark. The toolkit can process network packets from both local PCAP files and remote devices via SSH to detect potentially blocked IPs and ports.
 
-## Project Status: ✅ COMPLETE + ENHANCED
+## Project Status: ✅ COMPLETE
 
-All requirements from the problem statement have been successfully implemented and tested. An additional enhancement has been added to display both source and destination ports in flow analysis.
+All core requirements have been successfully implemented and tested. The toolkit focuses on flow analysis to identify blocked network connections.
 
-## Recent Enhancement (Latest Update)
+## Recent Changes
 
-### Source and Destination Port Display
-The flow analysis now displays **both source and destination ports** for flows without response, enabling better identification of blocked ports:
+### DNS Feature Removal
+The DNS query extraction feature has been removed as it was not aligned with the toolkit's primary use case of detecting blocked IPs and ports. The toolkit now focuses solely on flow analysis.
 
-**Before:**
-```
-Source IP           Destination IP      Port      Protocol
-------------------  ------------------  --------  ----------
-192.168.1.50        10.0.0.100          443       TCP
-```
+**What was removed:**
+- DNS query extraction module
+- DNS queries section from reports
+- DNS-related test cases
 
-**After:**
-```
-Source IP           Src Port    Destination IP      Dst Port    Protocol  
-------------------  ----------  ------------------  ----------  ----------
-192.168.1.100       50200       10.0.0.100          443         TCP       
-```
-
-This enhancement allows detection of:
-- Firewall rules blocking specific source ports
-- Egress filtering on client-side ports
-- Complete flow information for network analysis
+**What remains:**
+- Flow analysis to detect blocked connections
+- IP filtering (bogon/multicast exclusion)
+- Remote and local packet capture
+- Clean, focused reports showing only flows without response
 
 ## Implementation Details
 
@@ -39,22 +31,24 @@ The project uses a **modular architecture** with clear separation of concerns:
 ```
 Toolkit-CGR/
 ├── packet_analyzer/           # Main package
-│   ├── main.py               # Entry point and orchestrator (137 lines)
-│   ├── remote_capture.py     # SSH-based remote capture (109 lines)
-│   ├── local_capture.py      # Local PCAP file loading (52 lines)
-│   ├── flow_analyzer.py      # Flow analysis (134 lines)
-│   ├── dns_extractor.py      # DNS query extraction (148 lines)
-│   ├── report_generator.py   # Terminal report formatting (108 lines)
-│   ├── __init__.py           # Package initialization (22 lines)
+│   ├── main.py               # Entry point and orchestrator
+│   ├── remote_capture.py     # SSH-based remote capture
+│   ├── local_capture.py      # Local PCAP file loading
+│   ├── flow_analyzer.py      # Flow analysis
+│   ├── ip_filter.py          # IP filtering (bogons, multicast)
+│   ├── report_generator.py   # Terminal report formatting
+│   ├── __init__.py           # Package initialization
 │   ├── requirements.txt      # Dependencies
 │   └── README.md            # Detailed documentation
+├── tests/                    # Test suite
+│   ├── test_ip_filter.py    # IP filtering tests
+│   ├── test_integration.py  # Integration tests
+│   └── test_cli_scenarios.py # CLI tests
 ├── main.py                   # Root-level wrapper
 ├── README.md                 # Project overview
 ├── EXAMPLES.md               # Usage examples
 └── .gitignore               # Python artifacts exclusion
 ```
-
-**Total: ~730 lines of Python code across 7 modules**
 
 ### Features Implemented
 
@@ -81,16 +75,16 @@ Toolkit-CGR/
 - Support for IPv4 and IPv6
 - Heuristic-based flow matching
 
-#### 5. DNS Extraction Module ✅
-- Extract DNS queries and responses
-- Capture domain names, resolved IPs (A and AAAA records)
-- Track response status (Success, No Such Name, errors)
-- Handle multiple IP addresses per domain
-- Deduplicate DNS records
+#### 5. IP Filtering Module ✅
+- Exclude bogon and multicast addresses by default
+- Support for custom IP exclusions
+- Option to include bogons if needed
+- IPv4 and IPv6 support
 
 #### 6. Report Generation Module ✅
 - Formatted terminal output with tables
-- Two main sections: DNS Queries and Flows Without Response
+- Flows without response section
+- Exclusion summary
 - Optional file output
 - Clean, readable formatting with proper column alignment
 
@@ -130,8 +124,8 @@ All features have been tested and verified:
 - ✅ Error handling for invalid arguments
 - ✅ Report generation to terminal
 - ✅ Report saving to file
-- ✅ DNS query extraction
 - ✅ Flow analysis with request-response tracking
+- ✅ IP filtering (bogon/multicast exclusion)
 - ✅ Module imports and dependencies
 - ✅ Help message display
 
@@ -218,17 +212,17 @@ While the current implementation is complete, potential future enhancements coul
 
 ## Conclusion
 
-The Packet Analyzer Toolkit successfully meets all requirements specified in the problem statement:
+The Packet Analyzer Toolkit successfully provides focused network analysis capabilities:
 
 ✅ Modular architecture with separate files
 ✅ Dual input modes (local and remote)
 ✅ Remote capture via SSH with user/password auth
 ✅ Local PCAP file processing
 ✅ Flow analysis to detect blocked IPs/ports
-✅ DNS extraction with resolved IPs
+✅ IP filtering with bogon/multicast exclusion
 ✅ Formatted terminal reports
 ✅ Comprehensive documentation
 ✅ Error handling throughout
 ✅ Requirements.txt with dependencies
 
-The toolkit is production-ready for authorized network analysis and packet capture operations.
+The toolkit is production-ready for authorized network analysis and packet capture operations, focused on detecting blocked network connections.

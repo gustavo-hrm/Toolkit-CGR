@@ -10,7 +10,6 @@ import os
 from remote_capture import capture_remote_packets, capture_remote_packets_streaming, RemoteCaptureError
 from local_capture import load_pcap_file, LocalCaptureError
 from flow_analyzer import analyze_flows
-from dns_extractor import extract_dns_queries
 from report_generator import generate_report, save_report_to_file
 from ip_filter import IPFilter
 
@@ -182,27 +181,16 @@ Examples:
         
         flows_without_response, excluded_count = analyze_flows(capture, ip_filter)
         
-        # Need to reload capture for DNS extraction (pyshark limitation)
-        capture.close()
-        capture = load_pcap_file(pcap_file)
-        
-        # Step 4: Extract DNS queries
-        print(f"\n{'='*60}")
-        print("DNS EXTRACTION")
-        print(f"{'='*60}\n")
-        
-        dns_records = extract_dns_queries(capture, ip_filter)
-        
         # Close capture
         capture.close()
         
-        # Step 5: Generate report
+        # Step 4: Generate report
         if args.output:
-            save_report_to_file(dns_records, flows_without_response, args.output, excluded_count)
+            save_report_to_file(flows_without_response, args.output, excluded_count)
             # Also display to terminal
-            generate_report(dns_records, flows_without_response, excluded_count)
+            generate_report(flows_without_response, excluded_count)
         else:
-            generate_report(dns_records, flows_without_response, excluded_count)
+            generate_report(flows_without_response, excluded_count)
         
         # Clean up temporary file if created during remote capture
         if temp_file and pcap_file:

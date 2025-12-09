@@ -1,4 +1,4 @@
-"""Integration tests for IP filtering with flow analyzer and DNS extractor."""
+"""Integration tests for IP filtering with flow analyzer."""
 
 import sys
 import os
@@ -27,37 +27,6 @@ def test_integration_flow_analyzer():
         assert result == should_exclude, f"Failed for {ip}: expected {should_exclude}, got {result}"
     
     print("✓ Flow analyzer integration test passed")
-
-
-def test_integration_dns_extractor():
-    """Test that IPFilter integrates with DNS extractor correctly."""
-    print("Testing DNS extractor integration...")
-    
-    # Create IP filter
-    ip_filter = IPFilter()
-    
-    # Simulate DNS responses
-    dns_responses = {
-        "example.com": ["93.184.216.34"],  # Public IP
-        "router.local": ["192.168.1.1"],   # Private IP
-        "ssdp.local": ["239.255.255.250"], # Multicast IP
-    }
-    
-    for domain, ips in dns_responses.items():
-        for ip in ips:
-            is_bogon = ip_filter.should_exclude(ip)
-            if is_bogon:
-                status = "Bogon"
-            else:
-                status = "Success"
-            print(f"  {domain} -> {ip}: {status}")
-    
-    # Verify specific cases
-    assert ip_filter.should_exclude("192.168.1.1") == True
-    assert ip_filter.should_exclude("239.255.255.250") == True
-    assert ip_filter.should_exclude("93.184.216.34") == False
-    
-    print("✓ DNS extractor integration test passed")
 
 
 def test_custom_exclusions_integration():
@@ -91,7 +60,7 @@ def test_include_bogons_mode():
     # Just verify that having no filter means all IPs are analyzed
     test_ips = ["192.168.1.1", "8.8.8.8", "239.255.255.250"]
     
-    # When ip_filter is None, the flow analyzer and DNS extractor
+    # When ip_filter is None, the flow analyzer
     # should process all IPs without filtering
     for ip in test_ips:
         # In include-bogons mode, all IPs are kept
@@ -102,7 +71,6 @@ def test_include_bogons_mode():
 
 if __name__ == "__main__":
     test_integration_flow_analyzer()
-    test_integration_dns_extractor()
     test_custom_exclusions_integration()
     test_include_bogons_mode()
     

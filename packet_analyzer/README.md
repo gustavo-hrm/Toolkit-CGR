@@ -6,7 +6,6 @@ A Python-based packet capture and analysis toolkit using PyShark that can proces
 
 - **Dual Input Modes**: Analyze local PCAP files or capture packets remotely via SSH
 - **Flow Analysis**: Detect request-response patterns and identify potentially blocked IPs/ports
-- **DNS Extraction**: Extract DNS queries with resolved IP addresses and response status
 - **IP Filtering**: Automatically exclude bogon and multicast addresses from analysis, with support for custom exclusions
 - **Formatted Reports**: Generate clean, readable terminal reports
 - **Modular Architecture**: Well-organized codebase with separate modules for each function
@@ -19,7 +18,6 @@ packet_analyzer/
 ├── remote_capture.py    # Remote packet capture via SSH
 ├── local_capture.py     # Local PCAP file processing
 ├── flow_analyzer.py     # Flow analysis to detect blocked IPs/ports
-├── dns_extractor.py     # DNS query extraction
 ├── ip_filter.py         # IP filtering (bogons, multicast, custom exclusions)
 ├── report_generator.py  # Formatted terminal report generation
 ├── requirements.txt     # Python dependencies
@@ -122,12 +120,7 @@ The tool generates a comprehensive report containing:
 ### 1. Exclusion Summary (if IP filtering is enabled)
 - Number of flows excluded due to bogon/multicast filtering
 
-### 2. DNS Queries
-- Queried domain names
-- Resolved IP addresses (IPv4 and IPv6)
-- Response status (Success, No Such Name, Bogon, etc.)
-
-### 3. Flows Without Response
+### 2. Flows Without Response
 - Source IP address
 - Destination IP address
 - Destination port
@@ -138,37 +131,24 @@ These flows may indicate blocked IPs or ports, as they represent requests that n
 ## Example Output
 
 ```
-================================================================================
-                          PACKET ANALYSIS REPORT
-================================================================================
+============================================================
+PACKET ANALYSIS REPORT
+============================================================
 
-────────────────────────────────────────────────────────────────────────────────
-                                  DNS QUERIES
-────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+FLOWS WITHOUT RESPONSE (Possible Blocked IPs/Ports)
+────────────────────────────────────────────────────────────
 
-Total DNS queries found: 5
+Total: 3 flows without response
 
-Domain                      Resolved IPs                              Status
-------------------------------------------------  ----------------------------------------  ---------------
-example.com                 93.184.216.34                             Success
-google.com                  142.250.80.46, 2607:f8b0:4004:c07::...   Success
-nonexistent.local           N/A                                       No Such Name
+Source IP         Dest IP           Port    Protocol
+----------------  ----------------  ------  ----------
+192.0.2.50        203.0.113.100     443     TCP
+192.0.2.50        198.51.100.8      53      UDP
+192.0.2.50        203.0.113.1       80      TCP
 
-────────────────────────────────────────────────────────────────────────────────
-                   FLOWS WITHOUT RESPONSE (Potentially Blocked)
-────────────────────────────────────────────────────────────────────────────────
-
-Total flows without response: 3
-
-Source IP           Src Port    Destination IP      Dst Port    Protocol
-------------------  ----------  ------------------  ----------  ----------
-192.168.1.50        54321       10.0.0.100          443         TCP
-192.168.1.50        49152       8.8.8.8             53          UDP
-192.168.1.50        55678       1.1.1.1             80          TCP
-
-================================================================================
-                               END OF REPORT
-================================================================================
+============================================================
+============================================================
 ```
 
 ## How It Works
@@ -182,12 +162,7 @@ Source IP           Src Port    Destination IP      Dst Port    Protocol
    - Identifies request-response pairs
    - Flags flows where requests have no corresponding response
 
-3. **DNS Extraction:**
-   - Parses DNS query and response packets
-   - Extracts domain names and resolved IP addresses
-   - Records response status codes
-
-4. **Report Generation:**
+3. **Report Generation:**
    - Formats all extracted information into a readable terminal report
    - Optionally saves the report to a file
 
