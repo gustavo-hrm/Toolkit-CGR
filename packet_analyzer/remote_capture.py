@@ -21,6 +21,10 @@ TIMEOUT_EXIT_CODE = 124  # Exit code when timeout command terminates the process
 SIGTERM_EXIT_CODE = 143  # Exit code when process is terminated by SIGTERM
 GENERIC_ERROR_CODE = 1   # Generic error exit code
 
+# Transfer constants
+TRANSFER_TIMEOUT = 60  # Timeout in seconds for file transfer operations
+TRANSFER_CHUNK_SIZE = 65536  # 64KB chunks for cat transfer method
+
 
 def _check_command_exists(ssh: paramiko.SSHClient, command: str) -> bool:
     """
@@ -104,6 +108,22 @@ def _detect_best_capture_method(ssh: paramiko.SSHClient) -> str:
         return 'background'
 
 
+def _check_remote_file_exists(ssh: paramiko.SSHClient, remote_path: str) -> bool:
+    """
+    Check if a remote file exists and has content.
+    
+    Args:
+        ssh: Active SSH client connection
+        remote_path: Path to remote file
+        
+    Returns:
+        bool: True if file exists and has content, False otherwise
+    """
+    check_cmd = f"[ -f {remote_path} ] && [ -s {remote_path} ] && echo 'exists' || echo 'not_found'"
+    stdin, stdout, stderr = ssh.exec_command(check_cmd)
+    return stdout.read().decode('utf-8').strip() == 'exists'
+
+
 def _transfer_via_sftp(ssh: paramiko.SSHClient, remote_path: str, local_path: str) -> None:
     """
     Transfer file via SFTP.
@@ -152,19 +172,17 @@ def _transfer_via_cat(ssh: paramiko.SSHClient, remote_path: str, local_path: str
     Raises:
         Exception: If cat transfer fails
     """
-    # First check if file exists and has content
-    check_cmd = f"[ -f {remote_path} ] && [ -s {remote_path} ] && echo 'exists' || echo 'not_found'"
-    stdin, stdout, stderr = ssh.exec_command(check_cmd)
-    if stdout.read().decode('utf-8').strip() != 'exists':
+    # Check if file exists and has content
+    if not _check_remote_file_exists(ssh, remote_path):
         raise RemoteCaptureError(f"Remote capture file not found or is empty: {remote_path}")
     
     # Transfer file using cat
     stdin, stdout, stderr = ssh.exec_command(f'cat {remote_path}')
-    stdout.channel.settimeout(60)
+    stdout.channel.settimeout(TRANSFER_TIMEOUT)
     
     with open(local_path, 'wb') as f:
         while True:
-            data = stdout.read(65536)  # Read in 64KB chunks
+            data = stdout.read(TRANSFER_CHUNK_SIZE)
             if not data:
                 break
             f.write(data)
@@ -198,15 +216,13 @@ def _transfer_via_base64(ssh: paramiko.SSHClient, remote_path: str, local_path: 
     Raises:
         Exception: If base64 transfer fails
     """
-    # First check if file exists and has content
-    check_cmd = f"[ -f {remote_path} ] && [ -s {remote_path} ] && echo 'exists' || echo 'not_found'"
-    stdin, stdout, stderr = ssh.exec_command(check_cmd)
-    if stdout.read().decode('utf-8').strip() != 'exists':
+    # Check if file exists and has content
+    if not _check_remote_file_exists(ssh, remote_path):
         raise RemoteCaptureError(f"Remote capture file not found or is empty: {remote_path}")
     
     # Transfer file using base64 encoding
     stdin, stdout, stderr = ssh.exec_command(f'base64 {remote_path}')
-    stdout.channel.settimeout(60)
+    stdout.channel.settimeout(TRANSFER_TIMEOUT)
     
     # Read all encoded data
     encoded_data = stdout.read()
@@ -242,6 +258,14 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
                              max_retries: int = 3, timeout: int = 30) -> None:
     """
     Transfer file with retry logic using a fresh SSH connection.
+    
+    Supports multiple transfer methods for compatibility with different remote systems:
+    - 'sftp': Uses SFTP subsystem (fastest, requires SFTP support on remote)
+    - 'cat': Uses cat command via exec_command (works on all Unix-like systems)
+    - 'base64': Uses base64 encoding for binary-safe transfer (most compatible)
+    
+    Each method automatically checks if the remote file exists and has content,
+    transfers the file, verifies the local copy, and cleans up the remote file.
     
     Args:
         host: Remote device IP or hostname
