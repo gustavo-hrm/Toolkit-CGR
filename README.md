@@ -30,6 +30,7 @@ For complete documentation, usage examples, and detailed information, see:
 - **Remote Capture**: SSH into remote devices to capture packets live
 - **Flow Analysis**: Identify requests without responses (potentially blocked IPs/ports)
 - **DNS Extraction**: Extract DNS queries with resolved IP addresses
+- **IP Filtering**: Automatically exclude bogon and multicast addresses from analysis
 - **Formatted Reports**: Generate clean, readable terminal reports
 
 ### Project Structure
@@ -41,6 +42,7 @@ packet_analyzer/
 ├── local_capture.py     # Local PCAP file processing
 ├── flow_analyzer.py     # Flow analysis to detect blocked IPs/ports
 ├── dns_extractor.py     # DNS query extraction
+├── ip_filter.py         # IP filtering (bogons, multicast, custom exclusions)
 ├── report_generator.py  # Formatted terminal report generation
 ├── requirements.txt     # Python dependencies
 └── README.md           # Detailed documentation

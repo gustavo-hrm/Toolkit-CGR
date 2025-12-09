@@ -7,6 +7,7 @@ A Python-based packet capture and analysis toolkit using PyShark that can proces
 - **Dual Input Modes**: Analyze local PCAP files or capture packets remotely via SSH
 - **Flow Analysis**: Detect request-response patterns and identify potentially blocked IPs/ports
 - **DNS Extraction**: Extract DNS queries with resolved IP addresses and response status
+- **IP Filtering**: Automatically exclude bogon and multicast addresses from analysis, with support for custom exclusions
 - **Formatted Reports**: Generate clean, readable terminal reports
 - **Modular Architecture**: Well-organized codebase with separate modules for each function
 
@@ -19,6 +20,7 @@ packet_analyzer/
 ├── local_capture.py     # Local PCAP file processing
 ├── flow_analyzer.py     # Flow analysis to detect blocked IPs/ports
 ├── dns_extractor.py     # DNS query extraction
+├── ip_filter.py         # IP filtering (bogons, multicast, custom exclusions)
 ├── report_generator.py  # Formatted terminal report generation
 ├── requirements.txt     # Python dependencies
 └── README.md           # This file
@@ -91,16 +93,41 @@ python main.py --remote 192.168.1.100 \
 python main.py --pcap capture.pcap --output report.txt
 ```
 
+### IP Filtering
+
+By default, the tool excludes bogon and multicast addresses from analysis. This includes:
+
+- **IPv4 Bogons**: Private addresses (RFC 1918), loopback, link-local, documentation addresses, multicast (including 239.x.x.x), etc.
+- **IPv6 Bogons**: Loopback, link-local, unique local addresses (ULA), documentation, multicast, etc.
+
+**Include bogons in analysis:**
+```bash
+python main.py --pcap capture.pcap --include-bogons
+```
+
+**Add custom IP exclusions:**
+```bash
+python main.py --pcap capture.pcap --exclude-ips "1.2.3.0/24,10.50.0.0/16"
+```
+
+**Include bogons but exclude custom IPs:**
+```bash
+python main.py --pcap capture.pcap --include-bogons --exclude-ips "1.2.3.0/24"
+```
+
 ## Output
 
 The tool generates a comprehensive report containing:
 
-### 1. DNS Queries
+### 1. Exclusion Summary (if IP filtering is enabled)
+- Number of flows excluded due to bogon/multicast filtering
+
+### 2. DNS Queries
 - Queried domain names
 - Resolved IP addresses (IPv4 and IPv6)
-- Response status (Success, No Such Name, etc.)
+- Response status (Success, No Such Name, Bogon, etc.)
 
-### 2. Flows Without Response
+### 3. Flows Without Response
 - Source IP address
 - Destination IP address
 - Destination port
