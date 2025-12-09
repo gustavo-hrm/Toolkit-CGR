@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import base64
+import re
 from typing import Optional, Literal
 
 
@@ -24,6 +25,45 @@ GENERIC_ERROR_CODE = 1   # Generic error exit code
 # Transfer constants
 TRANSFER_TIMEOUT = 60  # Timeout in seconds for file transfer operations
 TRANSFER_CHUNK_SIZE = 65536  # 64KB chunks for cat transfer method
+STREAMING_CHUNK_SIZE = 65536  # 64KB chunks for streaming capture
+
+
+def _sanitize_interface_name(interface: str) -> str:
+    """
+    Sanitize network interface name to prevent command injection.
+    
+    Args:
+        interface: Network interface name
+        
+    Returns:
+        str: Sanitized interface name
+        
+    Raises:
+        RemoteCaptureError: If interface name contains invalid characters
+    """
+    # Allow only alphanumeric characters, hyphens, underscores, dots, and colons (for VLANs)
+    if not re.match(r'^[a-zA-Z0-9._:-]+$', interface):
+        raise RemoteCaptureError(f"Invalid interface name: {interface}. Must contain only alphanumeric characters, hyphens, underscores, dots, and colons.")
+    return interface
+
+
+def _sanitize_positive_integer(value: Optional[int], param_name: str) -> Optional[int]:
+    """
+    Validate that a value is a positive integer.
+    
+    Args:
+        value: Integer value to validate
+        param_name: Parameter name for error messages
+        
+    Returns:
+        Optional[int]: The validated value
+        
+    Raises:
+        RemoteCaptureError: If value is not a positive integer
+    """
+    if value is not None and value <= 0:
+        raise RemoteCaptureError(f"{param_name} must be a positive integer")
+    return value
 
 
 def _check_command_exists(ssh: paramiko.SSHClient, command: str) -> bool:
@@ -326,6 +366,122 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
     raise RemoteCaptureError(f"File transfer failed after {max_retries} attempts: {str(last_error)}")
 
 
+def capture_remote_packets_streaming(host: str, username: str, password: str,
+                                      interface: str, duration: int,
+                                      output_file: Optional[str] = None,
+                                      packet_count: Optional[int] = None,
+                                      keep_alive: int = 30) -> str:
+    """
+    Capture packets from a remote device via SSH using streaming.
+    Packets are streamed directly through SSH - no file is created on remote device.
+    This is the same approach used by Wireshark for remote capture.
+    
+    Args:
+        host: Remote device IP or hostname
+        username: SSH username
+        password: SSH password
+        interface: Network interface to capture from (e.g., eth0)
+        duration: Capture duration in seconds
+        output_file: Local file path to save the captured pcap (optional)
+        packet_count: Number of packets to capture (optional, overrides duration)
+        keep_alive: SSH keep-alive interval in seconds (default: 30, must be positive)
+        
+    Returns:
+        str: Path to the local pcap file
+        
+    Raises:
+        RemoteCaptureError: If capture fails
+    """
+    # Validate keep_alive parameter
+    if keep_alive <= 0:
+        raise RemoteCaptureError("keep_alive must be a positive value")
+    
+    # Sanitize and validate input parameters
+    interface = _sanitize_interface_name(interface)
+    
+    # Only validate packet_count and duration if they are not None
+    # packet_count can be None (use duration), and duration can be None/0 (use packet_count)
+    if packet_count is not None:
+        packet_count = _sanitize_positive_integer(packet_count, "packet_count")
+    
+    # Validate duration when using duration-based capture
+    if not packet_count:
+        # Duration is required when packet_count is not provided
+        if duration is None or duration <= 0:
+            raise RemoteCaptureError("duration must be a positive value when not using packet_count")
+    # If packet_count is provided, duration is optional and can be 0 or None
+    
+    ssh = None
+    
+    try:
+        # Determine local output file
+        if output_file is None:
+            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pcap')
+            local_pcap = temp_file.name
+            temp_file.close()
+        else:
+            local_pcap = output_file
+        
+        # Connect to remote host
+        print(f"Connecting to {host}...")
+        ssh = paramiko.SSHClient()
+        # WARNING: AutoAddPolicy automatically accepts unknown host keys.
+        # This is a security risk in production. For better security:
+        # 1. Use LoadSystemHostKeys() to load known hosts
+        # 2. Verify host keys manually before adding
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.connect(host, username=username, password=password, timeout=30)
+        
+        # Enable keep-alive
+        transport = ssh.get_transport()
+        if transport:
+            transport.set_keepalive(keep_alive)
+        
+        # Build streaming capture command
+        # -U: packet-buffered output (immediate)
+        # -w -: write to stdout
+        if packet_count:
+            capture_cmd = f"tcpdump -i {interface} -U -w - -c {packet_count} 2>/dev/null"
+            print(f"Capturing {packet_count} packets from {interface}...")
+        else:
+            # Use background + sleep + kill for duration-based capture with streaming
+            capture_cmd = f"{{ tcpdump -i {interface} -U -w - 2>/dev/null & TCPDUMP_PID=$!; sleep {duration}; kill $TCPDUMP_PID 2>/dev/null; wait $TCPDUMP_PID 2>/dev/null; }}"
+            print(f"Streaming capture from {interface} for {duration} seconds...")
+        
+        # Execute and stream
+        stdin, stdout, stderr = ssh.exec_command(capture_cmd, get_pty=False)
+        
+        # Stream directly to local file
+        bytes_received = 0
+        with open(local_pcap, 'wb') as f:
+            while True:
+                data = stdout.read(STREAMING_CHUNK_SIZE)
+                if not data:
+                    break
+                f.write(data)
+                bytes_received += len(data)
+        
+        print(f"Capture completed. Received {bytes_received} bytes.")
+        
+        # Verify we received some data
+        if bytes_received == 0:
+            raise RemoteCaptureError("Capture failed: No data received. Check interface name and permissions.")
+        
+        print(f"Saved to: {local_pcap}")
+        
+        return local_pcap
+        
+    except paramiko.AuthenticationException:
+        raise RemoteCaptureError("Authentication failed. Check username and password.")
+    except paramiko.SSHException as e:
+        raise RemoteCaptureError(f"SSH connection failed: {str(e)}")
+    except Exception as e:
+        raise RemoteCaptureError(f"Unexpected error during remote capture: {str(e)}")
+    finally:
+        if ssh:
+            ssh.close()
+
+
 def capture_remote_packets(host: str, username: str, password: str, 
                           interface: str, duration: int, 
                           output_file: Optional[str] = None,
@@ -334,7 +490,9 @@ def capture_remote_packets(host: str, username: str, password: str,
                           keep_alive: int = 30,
                           transfer_method: TransferMethod = "auto") -> str:
     """
-    Capture packets from a remote device via SSH.
+    Capture packets from a remote device via SSH using file-based approach (legacy).
+    This method creates a file on the remote device and transfers it back.
+    For streaming capture (like Wireshark), use capture_remote_packets_streaming() instead.
     
     Args:
         host: Remote device IP or hostname
@@ -366,6 +524,15 @@ def capture_remote_packets(host: str, username: str, password: str,
     # Validate keep_alive parameter
     if keep_alive <= 0:
         raise RemoteCaptureError("keep_alive must be a positive value")
+    
+    # Sanitize and validate input parameters to prevent command injection
+    interface = _sanitize_interface_name(interface)
+    
+    # Validate numeric parameters
+    if packet_count is not None:
+        packet_count = _sanitize_positive_integer(packet_count, "packet_count")
+    if duration is not None:
+        duration = _sanitize_positive_integer(duration, "duration")
     
     ssh = None
     

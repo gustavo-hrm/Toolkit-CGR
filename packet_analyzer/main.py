@@ -7,7 +7,7 @@ import argparse
 import sys
 import os
 
-from remote_capture import capture_remote_packets, RemoteCaptureError
+from remote_capture import capture_remote_packets, capture_remote_packets_streaming, RemoteCaptureError
 from local_capture import load_pcap_file, LocalCaptureError
 from flow_analyzer import analyze_flows
 from dns_extractor import extract_dns_queries
@@ -24,8 +24,14 @@ Examples:
   # Analyze a local PCAP file
   python main.py --pcap capture.pcap
   
-  # Capture remotely from a device
+  # Capture remotely using streaming (default, like Wireshark)
   python main.py --remote 192.168.1.100 --user admin --password secret --interface eth0 --duration 60
+  
+  # Capture with packet count limit
+  python main.py --remote 192.168.1.100 --user admin --password secret --interface br0 --packet-count 1000
+  
+  # Use legacy file-based capture (if streaming doesn't work)
+  python main.py --remote 192.168.1.100 --user admin --password secret --interface eth0 --duration 60 --legacy-capture
   
   # Save report to file
   python main.py --pcap capture.pcap --output report.txt
@@ -47,21 +53,22 @@ Examples:
     parser.add_argument('--interface', type=str, 
                        help='Network interface to capture from (required with --remote)')
     parser.add_argument('--duration', type=int, 
-                       help='Capture duration in seconds (required with --remote)')
+                       help='Capture duration in seconds (required with --remote unless --packet-count is used)')
+    parser.add_argument('--legacy-capture', action='store_true', default=False,
+                       help='Use legacy file-based capture (creates file on remote device then transfers it). By default, streaming capture is used (like Wireshark).')
     parser.add_argument('--capture-method', type=str, 
                        choices=['auto', 'timeout', 'tcpdump-G', 'background', 'packet-count'],
                        default='auto',
-                       help='Capture method to use (default: auto). Options: auto, timeout, tcpdump-G, background, packet-count')
+                       help='Capture method for legacy mode (default: auto). Options: auto, timeout, tcpdump-G, background, packet-count')
     parser.add_argument('--packet-count', type=int, 
-                       default=1000,
-                       help='Number of packets to capture when using packet-count method (default: 1000)')
+                       help='Number of packets to capture (optional, overrides duration)')
     parser.add_argument('--keep-alive', type=int, 
                        default=30,
                        help='SSH keep-alive interval in seconds to prevent connection drops during long captures (default: 30)')
     parser.add_argument('--transfer-method', type=str, 
                        choices=['auto', 'sftp', 'cat', 'base64'],
                        default='auto',
-                       help='File transfer method to use (default: auto). Options: auto, sftp, cat, base64')
+                       help='File transfer method for legacy mode (default: auto). Options: auto, sftp, cat, base64')
     
     # Optional arguments
     parser.add_argument('--output', type=str, 
@@ -71,8 +78,10 @@ Examples:
     
     # Validate remote mode arguments
     if args.remote:
-        if not all([args.user, args.password, args.interface, args.duration]):
-            parser.error('--remote requires --user, --password, --interface, and --duration')
+        if not all([args.user, args.password, args.interface]):
+            parser.error('--remote requires --user, --password, and --interface')
+        if not args.duration and not args.packet_count:
+            parser.error('--remote requires either --duration or --packet-count')
     
     try:
         pcap_file = None
@@ -81,20 +90,36 @@ Examples:
         # Step 1: Get PCAP file (either local or from remote capture)
         if args.remote:
             print(f"\n{'='*60}")
-            print("REMOTE PACKET CAPTURE")
+            if not args.legacy_capture:
+                print("REMOTE PACKET CAPTURE (Streaming Mode)")
+            else:
+                print("REMOTE PACKET CAPTURE (Legacy Mode)")
             print(f"{'='*60}\n")
             
-            pcap_file = capture_remote_packets(
-                host=args.remote,
-                username=args.user,
-                password=args.password,
-                interface=args.interface,
-                duration=args.duration,
-                capture_method=args.capture_method,
-                packet_count=args.packet_count,
-                keep_alive=args.keep_alive,
-                transfer_method=args.transfer_method
-            )
+            if not args.legacy_capture:
+                # Use streaming capture (default)
+                pcap_file = capture_remote_packets_streaming(
+                    host=args.remote,
+                    username=args.user,
+                    password=args.password,
+                    interface=args.interface,
+                    duration=args.duration or 0,
+                    packet_count=args.packet_count,
+                    keep_alive=args.keep_alive
+                )
+            else:
+                # Use legacy file-based capture
+                pcap_file = capture_remote_packets(
+                    host=args.remote,
+                    username=args.user,
+                    password=args.password,
+                    interface=args.interface,
+                    duration=args.duration if args.duration else 0,
+                    capture_method=args.capture_method,
+                    packet_count=args.packet_count if args.packet_count else 1000,
+                    keep_alive=args.keep_alive,
+                    transfer_method=args.transfer_method
+                )
             temp_file = True
         else:
             pcap_file = args.pcap
