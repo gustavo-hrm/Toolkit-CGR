@@ -12,6 +12,7 @@ from local_capture import load_pcap_file, LocalCaptureError
 from flow_analyzer import analyze_flows
 from dns_extractor import extract_dns_queries
 from report_generator import generate_report, save_report_to_file
+from ip_filter import IPFilter
 
 
 def main():
@@ -80,11 +81,34 @@ Examples:
     parser.add_argument('--verbose', '-v', action='store_true', default=False,
                        help='Show tcpdump stderr output for debugging')
     
+    # IP filtering arguments
+    parser.add_argument('--include-bogons', action='store_true', default=False,
+                       help='Include bogon and multicast addresses in analysis (by default they are excluded)')
+    parser.add_argument('--exclude-ips', type=str,
+                       help='Additional IP ranges to exclude from analysis (comma-separated CIDR format). Example: "1.2.3.0/24,5.6.7.8"')
+    
     # Optional arguments
     parser.add_argument('--output', type=str, 
                        help='Save report to specified file')
     
     args = parser.parse_args()
+    
+    # Parse custom IP exclusions
+    custom_exclusions = None
+    if args.exclude_ips:
+        custom_exclusions = [ip.strip() for ip in args.exclude_ips.split(',') if ip.strip()]
+    
+    # Create IP filter (None if --include-bogons is set)
+    ip_filter = None
+    if not args.include_bogons:
+        ip_filter = IPFilter(custom_exclusions=custom_exclusions)
+        print(f"\nIP filtering enabled: Excluding bogon and multicast addresses")
+        if custom_exclusions:
+            print(f"Additional exclusions: {', '.join(custom_exclusions)}")
+    elif custom_exclusions:
+        # Even with --include-bogons, respect custom exclusions
+        ip_filter = IPFilter(custom_exclusions=custom_exclusions)
+        print(f"\nCustom IP exclusions: {', '.join(custom_exclusions)}")
     
     # Validate remote mode arguments
     if args.remote:
@@ -148,7 +172,7 @@ Examples:
         print("FLOW ANALYSIS")
         print(f"{'='*60}\n")
         
-        flows_without_response = analyze_flows(capture)
+        flows_without_response, excluded_count = analyze_flows(capture, ip_filter)
         
         # Need to reload capture for DNS extraction (pyshark limitation)
         capture.close()
@@ -159,18 +183,18 @@ Examples:
         print("DNS EXTRACTION")
         print(f"{'='*60}\n")
         
-        dns_records = extract_dns_queries(capture)
+        dns_records = extract_dns_queries(capture, ip_filter)
         
         # Close capture
         capture.close()
         
         # Step 5: Generate report
         if args.output:
-            save_report_to_file(dns_records, flows_without_response, args.output)
+            save_report_to_file(dns_records, flows_without_response, args.output, excluded_count)
             # Also display to terminal
-            generate_report(dns_records, flows_without_response)
+            generate_report(dns_records, flows_without_response, excluded_count)
         else:
-            generate_report(dns_records, flows_without_response)
+            generate_report(dns_records, flows_without_response, excluded_count)
         
         # Clean up temporary file if created during remote capture
         if temp_file and pcap_file:

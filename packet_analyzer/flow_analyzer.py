@@ -1,8 +1,9 @@
 """Flow analysis module to detect blocked IPs/ports."""
 
 import pyshark
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Set, Tuple, Optional
 from collections import defaultdict
+from ip_filter import IPFilter
 
 
 class Flow:
@@ -32,7 +33,7 @@ class Flow:
         return f"Flow({self.src_ip}:{self.src_port} -> {self.dst_ip}:{self.dst_port} [{self.protocol}])"
 
 
-def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
+def analyze_flows(capture: pyshark.FileCapture, ip_filter: Optional[IPFilter] = None) -> tuple[List[Dict[str, str]], int]:
     """
     Analyze packet flows to identify requests without responses.
     
@@ -42,12 +43,14 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
     
     Args:
         capture: PyShark capture object
+        ip_filter: Optional IPFilter to exclude bogon/multicast addresses
         
     Returns:
-        List of dictionaries containing flows without responses
+        Tuple of (list of dictionaries containing flows without responses, count of excluded flows)
     """
     flows = {}  # Key: (src_ip, dst_ip, dst_port, protocol), Value: Flow object
     reverse_flows = set()  # Track reverse direction flows (responses)
+    excluded_count = 0
     
     print("Analyzing packet flows...")
     
@@ -72,6 +75,12 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
                     dst_ip = packet.ipv6.dst
                 else:
                     continue  # Skip non-IP packets
+                
+                # Check if IPs should be excluded (bogon/multicast filtering)
+                if ip_filter:
+                    if ip_filter.should_exclude(src_ip) or ip_filter.should_exclude(dst_ip):
+                        excluded_count += 1
+                        continue  # Skip flows with excluded IPs
                 
                 # Get protocol and port information
                 src_port = None
@@ -119,6 +128,8 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
         print(f"Warning: Error during flow analysis: {e}")
     
     print(f"Analyzed {packet_count} packets")
+    if ip_filter:
+        print(f"Excluded {excluded_count} flows with bogon/multicast addresses")
     
     # Find flows without responses
     flows_without_response = []
@@ -134,4 +145,4 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
     
     print(f"Found {len(flows_without_response)} flows without responses")
     
-    return flows_without_response
+    return flows_without_response, excluded_count
