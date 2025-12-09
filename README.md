@@ -22,6 +22,7 @@ python main.py --remote 192.168.1.100 --user admin --password secret --interface
 
 For complete documentation, usage examples, and detailed information, see:
 - [packet_analyzer/README.md](packet_analyzer/README.md)
+- [EXAMPLES.md](EXAMPLES.md) - Detailed usage examples and troubleshooting
 
 ### Features
 
