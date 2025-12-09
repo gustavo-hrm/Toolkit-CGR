@@ -326,6 +326,102 @@ def _transfer_file_with_retry(host: str, username: str, password: str,
     raise RemoteCaptureError(f"File transfer failed after {max_retries} attempts: {str(last_error)}")
 
 
+def capture_remote_packets_streaming(host: str, username: str, password: str,
+                                      interface: str, duration: int,
+                                      output_file: Optional[str] = None,
+                                      packet_count: Optional[int] = None,
+                                      keep_alive: int = 30) -> str:
+    """
+    Capture packets from a remote device via SSH using streaming.
+    Packets are streamed directly through SSH - no file is created on remote device.
+    This is the same approach used by Wireshark for remote capture.
+    
+    Args:
+        host: Remote device IP or hostname
+        username: SSH username
+        password: SSH password
+        interface: Network interface to capture from (e.g., eth0)
+        duration: Capture duration in seconds
+        output_file: Local file path to save the captured pcap (optional)
+        packet_count: Number of packets to capture (optional, overrides duration)
+        keep_alive: SSH keep-alive interval in seconds (default: 30, must be positive)
+        
+    Returns:
+        str: Path to the local pcap file
+        
+    Raises:
+        RemoteCaptureError: If capture fails
+    """
+    # Validate keep_alive parameter
+    if keep_alive <= 0:
+        raise RemoteCaptureError("keep_alive must be a positive value")
+    
+    ssh = None
+    
+    try:
+        # Determine local output file
+        if output_file is None:
+            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.pcap')
+            local_pcap = temp_file.name
+            temp_file.close()
+        else:
+            local_pcap = output_file
+        
+        # Connect to remote host
+        print(f"Connecting to {host}...")
+        ssh = paramiko.SSHClient()
+        # WARNING: AutoAddPolicy automatically accepts unknown host keys.
+        # This is a security risk in production. For better security:
+        # 1. Use LoadSystemHostKeys() to load known hosts
+        # 2. Verify host keys manually before adding
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.connect(host, username=username, password=password, timeout=30)
+        
+        # Enable keep-alive
+        transport = ssh.get_transport()
+        if transport:
+            transport.set_keepalive(keep_alive)
+        
+        # Build streaming capture command
+        # -U: packet-buffered output (immediate)
+        # -w -: write to stdout
+        if packet_count:
+            capture_cmd = f"tcpdump -i {interface} -U -w - -c {packet_count} 2>/dev/null"
+            print(f"Capturing {packet_count} packets from {interface}...")
+        else:
+            # Use background + sleep + kill for duration-based capture with streaming
+            capture_cmd = f"{{ tcpdump -i {interface} -U -w - 2>/dev/null & TCPDUMP_PID=$!; sleep {duration}; kill $TCPDUMP_PID 2>/dev/null; wait $TCPDUMP_PID 2>/dev/null; }}"
+            print(f"Streaming capture from {interface} for {duration} seconds...")
+        
+        # Execute and stream
+        stdin, stdout, stderr = ssh.exec_command(capture_cmd, get_pty=False)
+        
+        # Stream directly to local file
+        bytes_received = 0
+        with open(local_pcap, 'wb') as f:
+            while True:
+                data = stdout.read(65536)  # Read in 64KB chunks
+                if not data:
+                    break
+                f.write(data)
+                bytes_received += len(data)
+        
+        print(f"Capture completed. Received {bytes_received} bytes.")
+        print(f"Saved to: {local_pcap}")
+        
+        return local_pcap
+        
+    except paramiko.AuthenticationException:
+        raise RemoteCaptureError("Authentication failed. Check username and password.")
+    except paramiko.SSHException as e:
+        raise RemoteCaptureError(f"SSH connection failed: {str(e)}")
+    except Exception as e:
+        raise RemoteCaptureError(f"Unexpected error during remote capture: {str(e)}")
+    finally:
+        if ssh:
+            ssh.close()
+
+
 def capture_remote_packets(host: str, username: str, password: str, 
                           interface: str, duration: int, 
                           output_file: Optional[str] = None,
@@ -334,7 +430,9 @@ def capture_remote_packets(host: str, username: str, password: str,
                           keep_alive: int = 30,
                           transfer_method: TransferMethod = "auto") -> str:
     """
-    Capture packets from a remote device via SSH.
+    Capture packets from a remote device via SSH using file-based approach (legacy).
+    This method creates a file on the remote device and transfers it back.
+    For streaming capture (like Wireshark), use capture_remote_packets_streaming() instead.
     
     Args:
         host: Remote device IP or hostname
