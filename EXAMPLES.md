@@ -11,16 +11,14 @@ python main.py --pcap /path/to/capture.pcap
 **What it does:**
 - Loads the PCAP file
 - Analyzes all packet flows
-- Extracts DNS queries
 - Displays a formatted report
 
 **Sample Output:**
 ```
-================================================================================
-                          PACKET ANALYSIS REPORT
-================================================================================
+============================================================
+PACKET ANALYSIS REPORT
+============================================================
 
-DNS QUERIES: 5 found
 FLOWS WITHOUT RESPONSE: 3 potentially blocked connections
 ```
 
@@ -135,20 +133,14 @@ done
 To analyze specific types of traffic, you can filter the PCAP file first using tshark:
 
 ```bash
-# Filter only DNS traffic
-tshark -r original.pcap -Y "dns" -w dns_only.pcap
+# Filter only TCP traffic
+tshark -r original.pcap -Y "tcp" -w tcp_only.pcap
 
 # Analyze the filtered capture
-python main.py --pcap dns_only.pcap
+python main.py --pcap tcp_only.pcap
 ```
 
 ## Understanding the Output
-
-### DNS Queries Section
-Shows all DNS lookups found in the capture:
-- **Domain**: The queried domain name
-- **Resolved IPs**: IP addresses returned in the DNS response
-- **Status**: Success, No Such Name, or Error codes
 
 ### Flows Without Response Section
 Shows network flows where requests received no response:
