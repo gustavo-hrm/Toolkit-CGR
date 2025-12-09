@@ -57,17 +57,18 @@ def generate_report(dns_records: List[Dict[str, str]],
         print(f"\nTotal flows without response: {len(flows_without_response)}\n")
         
         # Header
-        print(f"{'Source IP':<18}  {'Destination IP':<18}  {'Port':<8}  {'Protocol':<10}")
-        print(f"{'-'*18}  {'-'*18}  {'-'*8}  {'-'*10}")
+        print(f"{'Source IP':<18}  {'Src Port':<10}  {'Destination IP':<18}  {'Dst Port':<10}  {'Protocol':<10}")
+        print(f"{'-'*18}  {'-'*10}  {'-'*18}  {'-'*10}  {'-'*10}")
         
         # Records
         for flow in flows_without_response:
             src_ip = flow['src_ip']
             dst_ip = flow['dst_ip']
+            src_port = flow['src_port']
             dst_port = flow['dst_port']
             protocol = flow['protocol']
             
-            print(f"{src_ip:<18}  {dst_ip:<18}  {dst_port:<8}  {protocol:<10}")
+            print(f"{src_ip:<18}  {src_port:<10}  {dst_ip:<18}  {dst_port:<10}  {protocol:<10}")
     else:
         print("\nNo flows without response found. All requests received responses.\n")
     

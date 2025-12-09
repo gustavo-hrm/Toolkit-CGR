@@ -8,26 +8,28 @@ from collections import defaultdict
 class Flow:
     """Represents a network flow."""
     
-    def __init__(self, src_ip: str, dst_ip: str, dst_port: str, protocol: str):
+    def __init__(self, src_ip: str, dst_ip: str, src_port: str, dst_port: str, protocol: str):
         self.src_ip = src_ip
         self.dst_ip = dst_ip
+        self.src_port = src_port
         self.dst_port = dst_port
         self.protocol = protocol
         self.has_response = False
     
     def __hash__(self):
-        return hash((self.src_ip, self.dst_ip, self.dst_port, self.protocol))
+        return hash((self.src_ip, self.dst_ip, self.src_port, self.dst_port, self.protocol))
     
     def __eq__(self, other):
         if not isinstance(other, Flow):
             return False
         return (self.src_ip == other.src_ip and 
                 self.dst_ip == other.dst_ip and 
+                self.src_port == other.src_port and
                 self.dst_port == other.dst_port and 
                 self.protocol == other.protocol)
     
     def __repr__(self):
-        return f"Flow({self.src_ip} -> {self.dst_ip}:{self.dst_port} [{self.protocol}])"
+        return f"Flow({self.src_ip}:{self.src_port} -> {self.dst_ip}:{self.dst_port} [{self.protocol}])"
 
 
 def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
@@ -92,11 +94,10 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
                 else:
                     continue  # Skip non-TCP/UDP/ICMP packets
                 
-                # Create flow key (simplified: uses dst_port for both directions)
-                # This is a heuristic approach to detect flows without responses
-                flow_key = (src_ip, dst_ip, dst_port, protocol)
-                # For reverse direction, swap IPs but keep dst_port as the service port
-                reverse_key = (dst_ip, src_ip, dst_port, protocol)
+                # Create flow key with both source and destination ports
+                flow_key = (src_ip, dst_ip, src_port, dst_port, protocol)
+                # For reverse direction, swap IPs and ports
+                reverse_key = (dst_ip, src_ip, dst_port, src_port, protocol)
                 
                 # Check if this is a response to an existing flow
                 if flow_key in flows:
@@ -108,7 +109,7 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
                     reverse_flows.add(reverse_key)
                 else:
                     # This is a new flow
-                    flow = Flow(src_ip, dst_ip, dst_port, protocol)
+                    flow = Flow(src_ip, dst_ip, src_port, dst_port, protocol)
                     flows[flow_key] = flow
                     
             except AttributeError:
@@ -126,6 +127,7 @@ def analyze_flows(capture: pyshark.FileCapture) -> List[Dict[str, str]]:
             flows_without_response.append({
                 'src_ip': flow.src_ip,
                 'dst_ip': flow.dst_ip,
+                'src_port': flow.src_port,
                 'dst_port': flow.dst_port,
                 'protocol': flow.protocol
             })

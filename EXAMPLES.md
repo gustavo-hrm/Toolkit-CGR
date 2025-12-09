@@ -97,13 +97,14 @@ Shows all DNS lookups found in the capture:
 ### Flows Without Response Section
 Shows network flows where requests received no response:
 - **Source IP**: The device that sent the request
+- **Src Port**: The source port of the request
 - **Destination IP**: The target of the request
-- **Port**: The destination port
+- **Dst Port**: The destination port of the request
 - **Protocol**: TCP, UDP, or ICMP
 
 These flows may indicate:
-- Blocked ports or IPs
-- Firewall rules
+- Blocked ports or IPs (either source or destination)
+- Firewall rules affecting specific port combinations
 - Network connectivity issues
 - Services that are down
 
