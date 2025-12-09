@@ -356,6 +356,10 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
     if keep_alive <= 0:
         raise RemoteCaptureError("keep_alive must be a positive value")
     
+    # Validate duration when using duration-based capture
+    if not packet_count and duration <= 0:
+        raise RemoteCaptureError("duration must be a positive value when not using packet_count")
+    
     ssh = None
     
     try:
@@ -407,6 +411,11 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
                 bytes_received += len(data)
         
         print(f"Capture completed. Received {bytes_received} bytes.")
+        
+        # Verify we received some data
+        if bytes_received == 0:
+            raise RemoteCaptureError("Capture failed: No data received. Check interface name and permissions.")
+        
         print(f"Saved to: {local_pcap}")
         
         return local_pcap
