@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import base64
+import re
 from typing import Optional, Literal
 
 
@@ -24,6 +25,45 @@ GENERIC_ERROR_CODE = 1   # Generic error exit code
 # Transfer constants
 TRANSFER_TIMEOUT = 60  # Timeout in seconds for file transfer operations
 TRANSFER_CHUNK_SIZE = 65536  # 64KB chunks for cat transfer method
+STREAMING_CHUNK_SIZE = 65536  # 64KB chunks for streaming capture
+
+
+def _sanitize_interface_name(interface: str) -> str:
+    """
+    Sanitize network interface name to prevent command injection.
+    
+    Args:
+        interface: Network interface name
+        
+    Returns:
+        str: Sanitized interface name
+        
+    Raises:
+        RemoteCaptureError: If interface name contains invalid characters
+    """
+    # Allow only alphanumeric characters, hyphens, underscores, dots, and colons (for VLANs)
+    if not re.match(r'^[a-zA-Z0-9._:-]+$', interface):
+        raise RemoteCaptureError(f"Invalid interface name: {interface}. Must contain only alphanumeric characters, hyphens, underscores, dots, and colons.")
+    return interface
+
+
+def _sanitize_positive_integer(value: Optional[int], param_name: str) -> Optional[int]:
+    """
+    Validate that a value is a positive integer.
+    
+    Args:
+        value: Integer value to validate
+        param_name: Parameter name for error messages
+        
+    Returns:
+        Optional[int]: The validated value
+        
+    Raises:
+        RemoteCaptureError: If value is not a positive integer
+    """
+    if value is not None and value <= 0:
+        raise RemoteCaptureError(f"{param_name} must be a positive integer")
+    return value
 
 
 def _check_command_exists(ssh: paramiko.SSHClient, command: str) -> bool:
@@ -356,8 +396,13 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
     if keep_alive <= 0:
         raise RemoteCaptureError("keep_alive must be a positive value")
     
+    # Sanitize and validate input parameters
+    interface = _sanitize_interface_name(interface)
+    packet_count = _sanitize_positive_integer(packet_count, "packet_count")
+    duration = _sanitize_positive_integer(duration, "duration")
+    
     # Validate duration when using duration-based capture
-    if not packet_count and duration <= 0:
+    if not packet_count and (duration is None or duration <= 0):
         raise RemoteCaptureError("duration must be a positive value when not using packet_count")
     
     ssh = None
@@ -404,7 +449,7 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
         bytes_received = 0
         with open(local_pcap, 'wb') as f:
             while True:
-                data = stdout.read(65536)  # Read in 64KB chunks
+                data = stdout.read(STREAMING_CHUNK_SIZE)
                 if not data:
                     break
                 f.write(data)
@@ -473,6 +518,11 @@ def capture_remote_packets(host: str, username: str, password: str,
     # Validate keep_alive parameter
     if keep_alive <= 0:
         raise RemoteCaptureError("keep_alive must be a positive value")
+    
+    # Sanitize and validate input parameters to prevent command injection
+    interface = _sanitize_interface_name(interface)
+    packet_count = _sanitize_positive_integer(packet_count, "packet_count")
+    duration = _sanitize_positive_integer(duration, "duration")
     
     ssh = None
     

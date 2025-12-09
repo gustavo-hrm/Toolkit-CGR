@@ -54,10 +54,8 @@ Examples:
                        help='Network interface to capture from (required with --remote)')
     parser.add_argument('--duration', type=int, 
                        help='Capture duration in seconds (required with --remote unless --packet-count is used)')
-    parser.add_argument('--streaming', action='store_true', default=True,
-                       help='Use streaming capture (default, like Wireshark). Streams packets directly over SSH without creating files on remote device.')
     parser.add_argument('--legacy-capture', action='store_true', default=False,
-                       help='Use legacy file-based capture (creates file on remote device then transfers it). Use if streaming fails.')
+                       help='Use legacy file-based capture (creates file on remote device then transfers it). By default, streaming capture is used (like Wireshark).')
     parser.add_argument('--capture-method', type=str, 
                        choices=['auto', 'timeout', 'tcpdump-G', 'background', 'packet-count'],
                        default='auto',
@@ -84,10 +82,6 @@ Examples:
             parser.error('--remote requires --user, --password, and --interface')
         if not args.duration and not args.packet_count:
             parser.error('--remote requires either --duration or --packet-count')
-        
-        # Handle conflicting flags
-        if args.legacy_capture:
-            args.streaming = False
     
     try:
         pcap_file = None
@@ -96,20 +90,20 @@ Examples:
         # Step 1: Get PCAP file (either local or from remote capture)
         if args.remote:
             print(f"\n{'='*60}")
-            if args.streaming:
+            if not args.legacy_capture:
                 print("REMOTE PACKET CAPTURE (Streaming Mode)")
             else:
                 print("REMOTE PACKET CAPTURE (Legacy Mode)")
             print(f"{'='*60}\n")
             
-            if args.streaming:
+            if not args.legacy_capture:
                 # Use streaming capture (default)
                 pcap_file = capture_remote_packets_streaming(
                     host=args.remote,
                     username=args.user,
                     password=args.password,
                     interface=args.interface,
-                    duration=args.duration or 0,  # Use 0 if not provided (packet_count will be used)
+                    duration=args.duration if args.duration else 0,
                     packet_count=args.packet_count,
                     keep_alive=args.keep_alive
                 )
@@ -120,9 +114,9 @@ Examples:
                     username=args.user,
                     password=args.password,
                     interface=args.interface,
-                    duration=args.duration or 0,  # Use 0 if not provided
+                    duration=args.duration if args.duration else 0,
                     capture_method=args.capture_method,
-                    packet_count=args.packet_count or 1000,
+                    packet_count=args.packet_count if args.packet_count else 1000,
                     keep_alive=args.keep_alive,
                     transfer_method=args.transfer_method
                 )
