@@ -1,7 +1,7 @@
 """IP filtering module for excluding bogon and multicast addresses."""
 
 import ipaddress
-from typing import List, Set
+from typing import List
 
 # Bogon IPv4 ranges
 BOGON_IPV4_RANGES = [
