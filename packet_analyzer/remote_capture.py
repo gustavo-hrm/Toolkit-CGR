@@ -13,6 +13,11 @@ class RemoteCaptureError(Exception):
 
 CaptureMethod = Literal["auto", "timeout", "tcpdump-G", "background", "packet-count"]
 
+# Exit code constants for different capture methods
+TIMEOUT_EXIT_CODE = 124  # Exit code when timeout command terminates the process
+SIGTERM_EXIT_CODE = 143  # Exit code when process is terminated by SIGTERM
+GENERIC_ERROR_CODE = 1   # Generic error exit code
+
 
 def _check_command_exists(ssh: paramiko.SSHClient, command: str) -> bool:
     """
@@ -41,8 +46,9 @@ def _check_tcpdump_G_support(ssh: paramiko.SSHClient) -> bool:
     Returns:
         bool: True if tcpdump supports -G and -W flags
     """
-    # Check help output for -G flag
-    check_cmd = "tcpdump --help 2>&1 | grep -q -- '-G' && echo 'supported' || echo 'not_supported'"
+    # Try to check man page or help output for -G flag
+    # Use -h which is more commonly supported than --help
+    check_cmd = "tcpdump -h 2>&1 | grep -q -- '-G' && echo 'supported' || echo 'not_supported'"
     stdin, stdout, stderr = ssh.exec_command(check_cmd)
     output = stdout.read().decode('utf-8').strip()
     return output == 'supported'
@@ -149,9 +155,10 @@ def capture_remote_packets(host: str, username: str, password: str,
             )
         elif selected_method == "background":
             # Run tcpdump in background, sleep for duration, then kill it
+            # Add a small initial sleep to ensure tcpdump starts before we might try to kill it
             capture_cmd = (
                 f"tcpdump -i {interface} -w {remote_pcap} 2>&1 & "
-                f"TCPDUMP_PID=$!; sleep {duration}; kill $TCPDUMP_PID 2>/dev/null; "
+                f"TCPDUMP_PID=$!; sleep 0.5; sleep {duration}; kill $TCPDUMP_PID 2>/dev/null; "
                 f"wait $TCPDUMP_PID 2>/dev/null; echo 'Capture completed'"
             )
         elif selected_method == "packet-count":
@@ -179,22 +186,22 @@ def capture_remote_packets(host: str, username: str, password: str,
         error = stderr.read().decode('utf-8')
         
         # Different methods have different expected exit statuses
-        # timeout: 124 (timeout exit code) or 0
-        # tcpdump-G, background, packet-count: 0
-        # For background method, tcpdump might be killed (exit code 143 or similar)
         expected_codes = [0]
         if selected_method == "timeout":
-            expected_codes.append(124)  # timeout exit code
+            expected_codes.append(TIMEOUT_EXIT_CODE)
         elif selected_method == "background":
-            expected_codes.extend([143, 1])  # SIGTERM exit codes
+            expected_codes.extend([SIGTERM_EXIT_CODE, GENERIC_ERROR_CODE])
         
-        if exit_status not in expected_codes and "Capture completed" not in output:
+        # Check if capture failed
+        if exit_status not in expected_codes:
             # Check if error indicates command not found
             if "not found" in error or "command not found" in output:
                 raise RemoteCaptureError(f"Capture command failed: {error or output}")
-            # For other errors, still raise but might not be fatal
-            if exit_status != 0:
-                print(f"Warning: Command exited with status {exit_status}, but continuing...")
+            # For unexpected exit codes, warn but continue if we detect success markers
+            if "Capture completed" in output or exit_status == 0:
+                print(f"Warning: Command exited with status {exit_status}, but appears successful. Continuing...")
+            else:
+                raise RemoteCaptureError(f"Capture command failed with exit code {exit_status}: {error or output}")
         
         print("Capture completed. Transferring file...")
         
