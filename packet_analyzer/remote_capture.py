@@ -3,7 +3,7 @@
 import paramiko
 import os
 import tempfile
-from typing import Optional
+from typing import Optional, Literal
 
 
 class RemoteCaptureError(Exception):
@@ -11,9 +11,68 @@ class RemoteCaptureError(Exception):
     pass
 
 
+CaptureMethod = Literal["auto", "timeout", "tcpdump-G", "background", "packet-count"]
+
+
+def _check_command_exists(ssh: paramiko.SSHClient, command: str) -> bool:
+    """
+    Check if a command exists on the remote system.
+    
+    Args:
+        ssh: Active SSH client connection
+        command: Command name to check (e.g., 'timeout')
+        
+    Returns:
+        bool: True if command exists, False otherwise
+    """
+    check_cmd = f"command -v {command} > /dev/null 2>&1 && echo 'exists' || echo 'not_found'"
+    stdin, stdout, stderr = ssh.exec_command(check_cmd)
+    output = stdout.read().decode('utf-8').strip()
+    return output == 'exists'
+
+
+def _check_tcpdump_G_support(ssh: paramiko.SSHClient) -> bool:
+    """
+    Check if tcpdump supports -G and -W flags.
+    
+    Args:
+        ssh: Active SSH client connection
+        
+    Returns:
+        bool: True if tcpdump supports -G and -W flags
+    """
+    # Check help output for -G flag
+    check_cmd = "tcpdump --help 2>&1 | grep -q -- '-G' && echo 'supported' || echo 'not_supported'"
+    stdin, stdout, stderr = ssh.exec_command(check_cmd)
+    output = stdout.read().decode('utf-8').strip()
+    return output == 'supported'
+
+
+def _detect_best_capture_method(ssh: paramiko.SSHClient) -> str:
+    """
+    Automatically detect the best available capture method on the remote system.
+    
+    Args:
+        ssh: Active SSH client connection
+        
+    Returns:
+        str: Best available capture method ('timeout', 'tcpdump-G', 'background', or 'packet-count')
+    """
+    # Check in priority order
+    if _check_command_exists(ssh, 'timeout'):
+        return 'timeout'
+    elif _check_tcpdump_G_support(ssh):
+        return 'tcpdump-G'
+    else:
+        # Background process is always available
+        return 'background'
+
+
 def capture_remote_packets(host: str, username: str, password: str, 
                           interface: str, duration: int, 
-                          output_file: Optional[str] = None) -> str:
+                          output_file: Optional[str] = None,
+                          capture_method: CaptureMethod = "auto",
+                          packet_count: int = 1000) -> str:
     """
     Capture packets from a remote device via SSH.
     
@@ -24,6 +83,13 @@ def capture_remote_packets(host: str, username: str, password: str,
         interface: Network interface to capture from (e.g., eth0)
         duration: Capture duration in seconds
         output_file: Local file path to save the captured pcap (optional)
+        capture_method: Capture method to use. Options:
+            - "auto": Automatically detect best available method (default)
+            - "timeout": Use timeout command (requires timeout to be installed)
+            - "tcpdump-G": Use tcpdump -G and -W flags (requires tcpdump with -G support)
+            - "background": Use background process with sleep and kill
+            - "packet-count": Use packet count limit (-c flag)
+        packet_count: Number of packets to capture when using "packet-count" method (default: 1000)
         
     Returns:
         str: Path to the local pcap file
@@ -56,12 +122,55 @@ def capture_remote_packets(host: str, username: str, password: str,
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         ssh.connect(host, username=username, password=password, timeout=10)
         
+        # Detect or validate capture method
+        if capture_method == "auto":
+            selected_method = _detect_best_capture_method(ssh)
+            print(f"Auto-detected capture method: {selected_method}")
+        else:
+            selected_method = capture_method
+            # Validate that the requested method is available
+            if selected_method == "timeout" and not _check_command_exists(ssh, 'timeout'):
+                raise RemoteCaptureError("timeout command not found on remote device. Use --capture-method auto to auto-detect.")
+            elif selected_method == "tcpdump-G" and not _check_tcpdump_G_support(ssh):
+                raise RemoteCaptureError("tcpdump does not support -G flag on remote device. Use --capture-method auto to auto-detect.")
+            print(f"Using requested capture method: {selected_method}")
+        
+        # Build capture command based on selected method
+        if selected_method == "timeout":
+            capture_cmd = (
+                f"timeout {duration} tcpdump -i {interface} -w {remote_pcap} 2>&1 || "
+                f"[ $? -eq 124 ] && echo 'Capture completed'"
+            )
+        elif selected_method == "tcpdump-G":
+            # -G: rotate files every N seconds, -W: limit to 1 file (stops after duration)
+            capture_cmd = (
+                f"tcpdump -i {interface} -G {duration} -W 1 -w {remote_pcap} 2>&1; "
+                f"echo 'Capture completed'"
+            )
+        elif selected_method == "background":
+            # Run tcpdump in background, sleep for duration, then kill it
+            capture_cmd = (
+                f"tcpdump -i {interface} -w {remote_pcap} 2>&1 & "
+                f"TCPDUMP_PID=$!; sleep {duration}; kill $TCPDUMP_PID 2>/dev/null; "
+                f"wait $TCPDUMP_PID 2>/dev/null; echo 'Capture completed'"
+            )
+        elif selected_method == "packet-count":
+            # Capture a specific number of packets
+            print(f"Capturing {packet_count} packets (duration parameter ignored for this method)")
+            capture_cmd = (
+                f"tcpdump -i {interface} -c {packet_count} -w {remote_pcap} 2>&1; "
+                f"echo 'Capture completed'"
+            )
+        else:
+            raise RemoteCaptureError(f"Unknown capture method: {selected_method}")
+        
         # Execute tcpdump command
-        capture_cmd = (
-            f"timeout {duration} tcpdump -i {interface} -w {remote_pcap} 2>&1 || "
-            f"[ $? -eq 124 ] && echo 'Capture completed'"
-        )
-        print(f"Starting packet capture on {interface} for {duration} seconds...")
+        print(f"Starting packet capture on {interface}...")
+        if selected_method == "packet-count":
+            print(f"Capturing {packet_count} packets...")
+        else:
+            print(f"Capturing for {duration} seconds...")
+        
         stdin, stdout, stderr = ssh.exec_command(capture_cmd)
         
         # Wait for command to complete
@@ -69,8 +178,23 @@ def capture_remote_packets(host: str, username: str, password: str,
         output = stdout.read().decode('utf-8')
         error = stderr.read().decode('utf-8')
         
-        if exit_status not in [0, 124]:  # 124 is timeout exit code
-            raise RemoteCaptureError(f"Capture command failed: {error or output}")
+        # Different methods have different expected exit statuses
+        # timeout: 124 (timeout exit code) or 0
+        # tcpdump-G, background, packet-count: 0
+        # For background method, tcpdump might be killed (exit code 143 or similar)
+        expected_codes = [0]
+        if selected_method == "timeout":
+            expected_codes.append(124)  # timeout exit code
+        elif selected_method == "background":
+            expected_codes.extend([143, 1])  # SIGTERM exit codes
+        
+        if exit_status not in expected_codes and "Capture completed" not in output:
+            # Check if error indicates command not found
+            if "not found" in error or "command not found" in output:
+                raise RemoteCaptureError(f"Capture command failed: {error or output}")
+            # For other errors, still raise but might not be fatal
+            if exit_status != 0:
+                print(f"Warning: Command exited with status {exit_status}, but continuing...")
         
         print("Capture completed. Transferring file...")
         

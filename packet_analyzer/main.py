@@ -48,6 +48,13 @@ Examples:
                        help='Network interface to capture from (required with --remote)')
     parser.add_argument('--duration', type=int, 
                        help='Capture duration in seconds (required with --remote)')
+    parser.add_argument('--capture-method', type=str, 
+                       choices=['auto', 'timeout', 'tcpdump-G', 'background', 'packet-count'],
+                       default='auto',
+                       help='Capture method to use (default: auto). Options: auto, timeout, tcpdump-G, background, packet-count')
+    parser.add_argument('--packet-count', type=int, 
+                       default=1000,
+                       help='Number of packets to capture when using packet-count method (default: 1000)')
     
     # Optional arguments
     parser.add_argument('--output', type=str, 
@@ -75,7 +82,9 @@ Examples:
                 username=args.user,
                 password=args.password,
                 interface=args.interface,
-                duration=args.duration
+                duration=args.duration,
+                capture_method=args.capture_method,
+                packet_count=args.packet_count
             )
             temp_file = True
         else:
