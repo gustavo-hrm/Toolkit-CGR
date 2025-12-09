@@ -3,6 +3,7 @@
 import paramiko
 import os
 import tempfile
+import time
 from typing import Optional, Literal
 
 
@@ -74,11 +75,87 @@ def _detect_best_capture_method(ssh: paramiko.SSHClient) -> str:
         return 'background'
 
 
+def _transfer_file_with_retry(host: str, username: str, password: str, 
+                             remote_path: str, local_path: str, 
+                             max_retries: int = 3, timeout: int = 30) -> None:
+    """
+    Transfer file via SFTP with retry logic using a fresh SSH connection.
+    
+    Args:
+        host: Remote device IP or hostname
+        username: SSH username
+        password: SSH password
+        remote_path: Path to remote file
+        local_path: Path to save local file
+        max_retries: Maximum number of retry attempts (default: 3)
+        timeout: Connection timeout in seconds (default: 30)
+        
+    Raises:
+        RemoteCaptureError: If all transfer attempts fail
+    """
+    last_error = None
+    
+    for attempt in range(max_retries):
+        ssh_transfer = None
+        sftp = None
+        try:
+            # Create a fresh SSH connection for file transfer
+            ssh_transfer = paramiko.SSHClient()
+            # WARNING: AutoAddPolicy automatically accepts unknown host keys.
+            # This is a security risk in production. For better security:
+            # 1. Use LoadSystemHostKeys() to load known hosts
+            # 2. Verify host keys manually before adding
+            ssh_transfer.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            ssh_transfer.connect(host, username=username, password=password, timeout=timeout)
+            
+            # Open SFTP session and transfer file
+            sftp = ssh_transfer.open_sftp()
+            
+            # Check if file exists and has content
+            try:
+                file_stat = sftp.stat(remote_path)
+                if file_stat.st_size == 0:
+                    raise RemoteCaptureError("Captured file is empty. Check interface name and permissions.")
+            except FileNotFoundError:
+                raise RemoteCaptureError(f"Remote capture file not found: {remote_path}")
+            
+            sftp.get(remote_path, local_path)
+            print(f"File transferred successfully to {local_path}")
+            
+            # Clean up remote file
+            try:
+                sftp.remove(remote_path)
+            except Exception as e:
+                print(f"Warning: Could not remove remote file: {e}")
+            
+            # Success - return without exception
+            return
+            
+        except Exception as e:
+            last_error = e
+            if attempt < max_retries - 1:
+                # Use incremental delay: 2, 4, 6 seconds etc.
+                delay = 2 * (attempt + 1)
+                print(f"Transfer attempt {attempt + 1} failed: {str(e)}, retrying in {delay}s...")
+                time.sleep(delay)
+            else:
+                print(f"Transfer attempt {attempt + 1} failed: {str(e)}")
+        finally:
+            if sftp:
+                sftp.close()
+            if ssh_transfer:
+                ssh_transfer.close()
+    
+    # All retries failed
+    raise RemoteCaptureError(f"File transfer failed after {max_retries} attempts: {str(last_error)}")
+
+
 def capture_remote_packets(host: str, username: str, password: str, 
                           interface: str, duration: int, 
                           output_file: Optional[str] = None,
                           capture_method: CaptureMethod = "auto",
-                          packet_count: int = 1000) -> str:
+                          packet_count: int = 1000,
+                          keep_alive: int = 30) -> str:
     """
     Capture packets from a remote device via SSH.
     
@@ -96,6 +173,7 @@ def capture_remote_packets(host: str, username: str, password: str,
             - "background": Use background process with sleep and kill
             - "packet-count": Use packet count limit (-c flag)
         packet_count: Number of packets to capture when using "packet-count" method (default: 1000)
+        keep_alive: SSH keep-alive interval in seconds (default: 30, must be positive)
         
     Returns:
         str: Path to the local pcap file
@@ -103,8 +181,11 @@ def capture_remote_packets(host: str, username: str, password: str,
     Raises:
         RemoteCaptureError: If capture fails
     """
+    # Validate keep_alive parameter
+    if keep_alive <= 0:
+        raise RemoteCaptureError("keep_alive must be a positive value")
+    
     ssh = None
-    sftp = None
     
     try:
         # Create temporary file for remote capture
@@ -127,6 +208,11 @@ def capture_remote_packets(host: str, username: str, password: str,
         # 2. Verify host keys manually before adding
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         ssh.connect(host, username=username, password=password, timeout=10)
+        
+        # Enable SSH keep-alive to prevent connection from dropping during long captures
+        transport = ssh.get_transport()
+        if transport:
+            transport.set_keepalive(keep_alive)
         
         # Detect or validate capture method
         if capture_method == "auto":
@@ -205,25 +291,8 @@ def capture_remote_packets(host: str, username: str, password: str,
         
         print("Capture completed. Transferring file...")
         
-        # Transfer the file back via SFTP
-        sftp = ssh.open_sftp()
-        
-        # Check if file exists and has content
-        try:
-            file_stat = sftp.stat(remote_pcap)
-            if file_stat.st_size == 0:
-                raise RemoteCaptureError("Captured file is empty. Check interface name and permissions.")
-        except FileNotFoundError:
-            raise RemoteCaptureError(f"Remote capture file not found: {remote_pcap}")
-        
-        sftp.get(remote_pcap, local_pcap)
-        print(f"File transferred successfully to {local_pcap}")
-        
-        # Clean up remote file
-        try:
-            sftp.remove(remote_pcap)
-        except Exception as e:
-            print(f"Warning: Could not remove remote file: {e}")
+        # Transfer the file back via SFTP using a fresh connection with retry logic
+        _transfer_file_with_retry(host, username, password, remote_pcap, local_pcap)
         
         return local_pcap
         
@@ -234,7 +303,5 @@ def capture_remote_packets(host: str, username: str, password: str,
     except Exception as e:
         raise RemoteCaptureError(f"Unexpected error during remote capture: {str(e)}")
     finally:
-        if sftp:
-            sftp.close()
         if ssh:
             ssh.close()

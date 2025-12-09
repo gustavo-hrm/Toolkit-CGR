@@ -55,6 +55,9 @@ Examples:
     parser.add_argument('--packet-count', type=int, 
                        default=1000,
                        help='Number of packets to capture when using packet-count method (default: 1000)')
+    parser.add_argument('--keep-alive', type=int, 
+                       default=30,
+                       help='SSH keep-alive interval in seconds to prevent connection drops during long captures (default: 30)')
     
     # Optional arguments
     parser.add_argument('--output', type=str, 
@@ -84,7 +87,8 @@ Examples:
                 interface=args.interface,
                 duration=args.duration,
                 capture_method=args.capture_method,
-                packet_count=args.packet_count
+                packet_count=args.packet_count,
+                keep_alive=args.keep_alive
             )
             temp_file = True
         else:
