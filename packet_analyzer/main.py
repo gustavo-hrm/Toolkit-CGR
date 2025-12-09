@@ -103,7 +103,7 @@ Examples:
                     username=args.user,
                     password=args.password,
                     interface=args.interface,
-                    duration=args.duration if args.duration else 0,
+                    duration=args.duration or 0,
                     packet_count=args.packet_count,
                     keep_alive=args.keep_alive
                 )

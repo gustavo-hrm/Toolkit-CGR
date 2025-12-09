@@ -398,12 +398,18 @@ def capture_remote_packets_streaming(host: str, username: str, password: str,
     
     # Sanitize and validate input parameters
     interface = _sanitize_interface_name(interface)
-    packet_count = _sanitize_positive_integer(packet_count, "packet_count")
-    duration = _sanitize_positive_integer(duration, "duration")
+    
+    # Only validate packet_count and duration if they are not None
+    # packet_count can be None (use duration), and duration can be None/0 (use packet_count)
+    if packet_count is not None:
+        packet_count = _sanitize_positive_integer(packet_count, "packet_count")
     
     # Validate duration when using duration-based capture
-    if not packet_count and (duration is None or duration <= 0):
-        raise RemoteCaptureError("duration must be a positive value when not using packet_count")
+    if not packet_count:
+        # Duration is required when packet_count is not provided
+        if duration is None or duration <= 0:
+            raise RemoteCaptureError("duration must be a positive value when not using packet_count")
+    # If packet_count is provided, duration is optional and can be 0 or None
     
     ssh = None
     
@@ -521,8 +527,12 @@ def capture_remote_packets(host: str, username: str, password: str,
     
     # Sanitize and validate input parameters to prevent command injection
     interface = _sanitize_interface_name(interface)
-    packet_count = _sanitize_positive_integer(packet_count, "packet_count")
-    duration = _sanitize_positive_integer(duration, "duration")
+    
+    # Validate numeric parameters
+    if packet_count is not None:
+        packet_count = _sanitize_positive_integer(packet_count, "packet_count")
+    if duration is not None:
+        duration = _sanitize_positive_integer(duration, "duration")
     
     ssh = None
     
